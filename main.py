@@ -5,6 +5,7 @@ from ui.main_window import PCleanerWindow
 
 
 def main() -> None:
+    smoke_test = "--smoke-test" in sys.argv[1:]
     lang = os.environ.get("MEDIAHUB_APP_LANG", "es")
     for arg in sys.argv[1:]:
         if arg.startswith("--lang="):
@@ -12,6 +13,10 @@ def main() -> None:
 
     app = QApplication(sys.argv)
     window = PCleanerWindow(lang=lang)
+    if smoke_test:
+        window.show()
+        window.close()
+        sys.exit(0)
     window.show()
     sys.exit(app.exec())
 
