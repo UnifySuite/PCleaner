@@ -50,13 +50,20 @@ try {
         Write-Host "Cargando certificado desde $resolvedPfx..." -ForegroundColor Yellow
         $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($resolvedPfx, $PfxPassword, $keyFlags)
     } elseif (-not [string]::IsNullOrWhiteSpace($env:MEDIAHUB_CERT_BASE64)) {
-        Write-Host "Cargando certificado persistente desde secreto MEDIAHUB_CERT_BASE64..." -ForegroundColor Yellow
-        $certBytes = [Convert]::FromBase64String($env:MEDIAHUB_CERT_BASE64.Trim())
-        $tempPfx = Join-Path ([System.IO.Path]::GetTempPath()) ("mediahub_cert_" + [Guid]::NewGuid().ToString("N") + ".pfx")
-        [System.IO.File]::WriteAllBytes($tempPfx, $certBytes)
-        $pass = if ($null -ne $env:MEDIAHUB_CERT_PASSWORD) { $env:MEDIAHUB_CERT_PASSWORD } else { "" }
-        $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($tempPfx, $pass, $keyFlags)
-    } else {
+        try {
+            Write-Host "Cargando certificado persistente desde secreto MEDIAHUB_CERT_BASE64..." -ForegroundColor Yellow
+            $certBytes = [Convert]::FromBase64String($env:MEDIAHUB_CERT_BASE64.Trim())
+            $tempPfx = Join-Path ([System.IO.Path]::GetTempPath()) ("mediahub_cert_" + [Guid]::NewGuid().ToString("N") + ".pfx")
+            [System.IO.File]::WriteAllBytes($tempPfx, $certBytes)
+            $pass = if ($null -ne $env:MEDIAHUB_CERT_PASSWORD) { $env:MEDIAHUB_CERT_PASSWORD } else { "" }
+            $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($tempPfx, $pass, $keyFlags)
+        } catch {
+            Write-Warning "No se pudo cargar el certificado desde MEDIAHUB_CERT_BASE64 ($($_.Exception.Message)). Se usará fallback..."
+            $cert = $null
+        }
+    }
+
+    if (-not $cert) {
         if ($RequireCert) {
             Write-Error "No se encontró certificado persistente (-PfxPath ni MEDIAHUB_CERT_BASE64) y -RequireCert está activo."
             exit 1
