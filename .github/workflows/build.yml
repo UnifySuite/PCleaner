@@ -32,6 +32,24 @@ jobs:
           pip install pyinstaller
           pip install -r requirements.txt
 
+      - name: Generate Release Tag Name and version.json
+        id: tag_name
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "release") {
+            $raw_tag = "${{ github.event.release.tag_name }}"
+          } elseif ("${{ github.ref }}" -match "refs/tags/") {
+            $raw_tag = "${{ github.ref_name }}"
+          } else {
+            $date = Get-Date -Format "yyyyMMdd-HHmm"
+            $raw_tag = "v1.0.0-$date"
+          }
+          $clean_ver = $raw_tag.TrimStart('v')
+          @{ version = $clean_ver } | ConvertTo-Json | Set-Content -Path "version.json" -Encoding utf8
+          Write-Host "Injected version.json: $clean_ver (Tag: $raw_tag)"
+          echo "TAG=$raw_tag" >> $env:GITHUB_OUTPUT
+          echo "CLEAN_VERSION=$clean_ver" >> $env:GITHUB_OUTPUT
+
       - name: Build Executable with PyInstaller Spec
         run: pyinstaller PCleaner.spec
 
@@ -68,22 +86,6 @@ jobs:
         run: |
           Compress-Archive -Path "dist\PCleaner\*" -DestinationPath "MediaHub-PCleaner.zip" -Force
           Copy-Item "MediaHub-PCleaner.zip" -Destination "PCleaner.zip" -Force
-
-      - name: Generate Release Tag Name
-        id: tag_name
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "release") {
-            $raw_tag = "${{ github.event.release.tag_name }}"
-          } elseif ("${{ github.ref }}" -match "refs/tags/") {
-            $raw_tag = "${{ github.ref_name }}"
-          } else {
-            $date = Get-Date -Format "yyyyMMdd-HHmm"
-            $raw_tag = "v1.0.0-$date"
-          }
-          $clean_ver = $raw_tag.TrimStart('v')
-          echo "TAG=$raw_tag" >> $env:GITHUB_OUTPUT
-          echo "CLEAN_VERSION=$clean_ver" >> $env:GITHUB_OUTPUT
 
       - name: Update Inno Setup AppVersion
         shell: pwsh

@@ -2,6 +2,7 @@ import os
 import sys
 from PyQt6.QtWidgets import QApplication
 from ui.main_window import PCleanerWindow
+from core.updater import schedule_update_check
 
 
 def main() -> None:
@@ -18,6 +19,7 @@ def main() -> None:
         window.close()
         sys.exit(0)
     window.show()
+    schedule_update_check(window)
     sys.exit(app.exec())
 
 
