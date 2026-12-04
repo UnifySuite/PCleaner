@@ -12,6 +12,7 @@ hiddenimports = [
     'psutil',
     'ctypes',
     'ctypes.wintypes',
+    'winreg',
 ]
 
 a = Analysis(

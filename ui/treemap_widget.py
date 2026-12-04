@@ -103,6 +103,11 @@ class TreemapWidget(QWidget):
         self._blocks: List[_TreemapBlock] = []
         self._hovered_idx: int = -1
         self._selected_path: Optional[str] = None
+        self._theme: str = "dark"
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = "light" if theme == "light" else "dark"
+        self.update()
 
     def set_folder(self, folder: Optional[FolderNode]) -> None:
         """Actualiza el mapa visual para mostrar el contenido directo de `folder`."""
@@ -181,14 +186,15 @@ class TreemapWidget(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:  # type: ignore[override]
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor("#12151C"))
+        is_light = self._theme == "light"
+        painter.fillRect(self.rect(), QColor("#F1F5F9" if is_light else "#12151C"))
 
         if not self._current_folder or not self._blocks:
-            painter.setPen(QColor("#8D99AE"))
+            painter.setPen(QColor("#64748B" if is_light else "#8D99AE"))
             msg = (
-                "Ejecuta un análisis para ver el mapa visual de espacio por carpetas."
+                "Pulsa 'Analizar' para ver el mapa de espacio."
                 if not self._current_folder
-                else "Esta carpeta no contiene archivos o subcarpetas con tamaño medible."
+                else "Sin elementos con tamaño medible en esta carpeta."
             )
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, msg)
             return
@@ -210,7 +216,8 @@ class TreemapWidget(QWidget):
                 fill_color = fill_color.lighter(122)
 
             pen_width = 2.2 if is_selected else (1.5 if is_hovered else 1.0)
-            pen_color = QColor("#FFFFFF") if is_selected else border_color
+            selected_pen = QColor("#0F172A" if is_light else "#FFFFFF")
+            pen_color = selected_pen if is_selected else border_color
             painter.setPen(QPen(pen_color, pen_width))
             painter.setBrush(fill_color)
             painter.drawRoundedRect(block.rect, 4.0, 4.0)
@@ -218,12 +225,12 @@ class TreemapWidget(QWidget):
             # Dibujar etiquetas solo si el bloque tiene suficiente espacio
             if block.rect.width() >= 58 and block.rect.height() >= 26:
                 text_rect = block.rect.adjusted(5.0, 3.0, -5.0, -3.0)
-                prefix = "[Dir] " if block.is_dir else ""
+                display_name = f"{block.name}/" if block.is_dir else block.name
                 painter.setPen(QColor("#F8FAFC"))
                 painter.setFont(label_font)
                 metrics = painter.fontMetrics()
                 elided_name = metrics.elidedText(
-                    f"{prefix}{block.name}",
+                    display_name,
                     Qt.TextElideMode.ElideRight,
                     int(text_rect.width()),
                 )

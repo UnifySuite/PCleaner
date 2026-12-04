@@ -258,6 +258,12 @@ KNOWN_PATH_RULES: list[tuple[tuple[str, ...], SafetyLevel, str, str]] = [
         "Temporal / Sistema",
         "Caché temporal de Internet o miniaturas de Windows Explorer. Seguro de limpiar; Windows regenera las miniaturas cuando las muestras.",
     ),
+    (
+        ("microsoft\\windows\\recent",),
+        SafetyLevel.SAFE,
+        "Privacidad / Recientes",
+        "Accesos directos de actividad reciente de Windows. Seguro de limpiar; tus archivos originales no se eliminan.",
+    ),
     # ProgramData (cachés e instaladores globales de drivers/juegos)
     (
         (

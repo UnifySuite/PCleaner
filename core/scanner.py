@@ -6,8 +6,10 @@ y sin seguir enlaces simbólicos.
 
 from __future__ import annotations
 
+import ctypes
 import heapq
 import os
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -31,6 +33,37 @@ class DiskInfo:
     used_bytes: int
     free_bytes: int
     percent: float
+    label: str = ""
+    is_removable: bool = False
+
+
+def format_disk_display_name(disk: DiskInfo) -> str:
+    """Devuelve un nombre corto y claro para el selector de unidades (ej. 'Disco D:\\ (Juegos)')."""
+    prefix = "USB" if disk.is_removable else "Disco"
+    if disk.label:
+        return f"{prefix} {disk.mountpoint} ({disk.label})"
+    return f"{prefix} {disk.mountpoint}"
+
+
+def _read_volume_metadata(mountpoint: str, opts: str) -> tuple[str, bool]:
+    """Lee la etiqueta del volumen y si la unidad es extraíble en Windows."""
+    is_rem = "removable" in (opts or "").lower()
+    if sys.platform != "win32":
+        return "", is_rem
+    label = ""
+    try:
+        drive_type = ctypes.windll.kernel32.GetDriveTypeW(mountpoint)
+        if drive_type == 2:  # DRIVE_REMOVABLE
+            is_rem = True
+        buf = ctypes.create_unicode_buffer(261)
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(
+            mountpoint, buf, 261, None, None, None, None, 0
+        )
+        if ok:
+            label = buf.value.strip()
+    except OSError:
+        pass
+    return label, is_rem
 
 
 @dataclass
@@ -74,6 +107,7 @@ def list_available_disks() -> List[DiskInfo]:
         except (PermissionError, OSError):
             continue
         seen.add(part.mountpoint)
+        vol_label, is_rem = _read_volume_metadata(part.mountpoint, part.opts)
         disks.append(
             DiskInfo(
                 mountpoint=part.mountpoint,
@@ -82,6 +116,8 @@ def list_available_disks() -> List[DiskInfo]:
                 used_bytes=usage.used,
                 free_bytes=usage.free,
                 percent=usage.percent,
+                label=vol_label,
+                is_removable=is_rem,
             )
         )
     return disks

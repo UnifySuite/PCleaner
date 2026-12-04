@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
-from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtCore import QRect, QSettings, Qt
 from PyQt6.QtGui import QColor, QFont, QPainter
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -51,6 +51,7 @@ from core.scanner import (
     FolderNode,
     ScannedFile,
     TreeScanWorker,
+    format_disk_display_name,
     list_available_disks,
 )
 from core.trash import (
@@ -60,15 +61,54 @@ from core.trash import (
     move_to_recycle_bin,
     reveal_in_explorer,
 )
+from ui.disk_health_view import DiskHealthWidget
+from ui.help_widgets import HelpButton, make_stat_card, show_help_popover, set_help_theme
+from ui.hub_view import ToolsHubWidget
+from ui.network_view import NetworkSecurityWidget
+from ui.privacy_view import PrivacyProtectionWidget
+from ui.recovery_view import FileRecoveryWidget
+from ui.security_view import MalwareScannerWidget
 from ui.treemap_widget import TreemapWidget
 
 
-STYLESHEET = """
+DARK_STYLESHEET = """
 QMainWindow, QWidget {
     background-color: #0F1218;
     color: #E6E9EF;
     font-family: "Segoe UI", sans-serif;
     font-size: 13px;
+}
+QToolTip {
+    background-color: #1A2130;
+    color: #E6E9EF;
+    border: 1px solid #354461;
+    padding: 5px 8px;
+    border-radius: 6px;
+}
+QWidget#transparentHost, QLabel, QCheckBox {
+    background-color: transparent;
+}
+QCheckBox::indicator {
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1.5px solid #475569;
+    background-color: #111622;
+}
+QCheckBox::indicator:hover {
+    border-color: #60A5FA;
+}
+QCheckBox::indicator:checked {
+    background-color: #3B82F6;
+    border: 1.5px solid #60A5FA;
+}
+QCheckBox::indicator:indeterminate {
+    background-color: #D97706;
+    border: 1.5px solid #FBBF24;
+}
+QCheckBox::indicator:disabled {
+    background-color: #151923;
+    border: 1.5px solid #283042;
 }
 QFrame#sidebar {
     background-color: #151922;
@@ -83,11 +123,17 @@ QLabel#brandSub {
     font-size: 11px;
     color: #7D89A3;
 }
+QLabel#sidebarSection {
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748B;
+    padding: 6px 4px 2px 6px;
+}
 QPushButton#navBtn {
     background-color: transparent;
     border: 1px solid transparent;
     border-radius: 8px;
-    padding: 10px 14px;
+    padding: 6px 11px;
     text-align: left;
     color: #9BA7BE;
     font-size: 13px;
@@ -108,22 +154,23 @@ QFrame#sidebarBinCard {
     border-radius: 9px;
 }
 QFrame#card {
-    background-color: #171B24;
-    border: 1px solid #252C3A;
-    border-radius: 10px;
+    background-color: #161B24;
+    border: 1px solid #242C3B;
+    border-radius: 11px;
 }
 QFrame#heroCard {
-    background-color: #182030;
-    border: 1px solid #2E3D58;
+    background-color: #172032;
+    border: 1px solid #2C3D5C;
     border-radius: 12px;
 }
 QFrame#groupCard {
-    background-color: #161A23;
-    border: 1px solid #242B3A;
+    background-color: #151A23;
+    border: 1px solid #232B3A;
     border-radius: 10px;
 }
 QFrame#groupCard:hover {
-    border: 1px solid #354159;
+    background-color: #181E2A;
+    border: 1px solid #354461;
 }
 QLabel#heroTitle {
     font-size: 19px;
@@ -206,6 +253,20 @@ QComboBox, QLineEdit {
 QComboBox:focus, QLineEdit:focus {
     border: 1px solid #4C8BF5;
 }
+QComboBox#driveCombo {
+    background-color: #1D2433;
+    border: 1px solid #2F3A52;
+    border-radius: 7px;
+    padding: 4px 10px;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+    min-width: 145px;
+}
+QComboBox#driveCombo:hover {
+    background-color: #252E42;
+    border-color: #3B82F6;
+}
 QPushButton {
     background-color: #232936;
     border: 1px solid #30384A;
@@ -222,6 +283,44 @@ QPushButton:disabled {
     color: #566074;
     border-color: #222733;
 }
+QPushButton#helpBtn {
+    background-color: #1D2433;
+    border: 1px solid #323D54;
+    border-radius: 10px;
+    padding: 0px;
+    color: #94A3B8;
+    font-size: 11px;
+    font-weight: 700;
+}
+QPushButton#helpBtn:hover {
+    background-color: #253652;
+    border-color: #3B82F6;
+    color: #FFFFFF;
+}
+QPushButton#helpBtn:disabled {
+    background-color: #151922;
+    border-color: #222836;
+    color: #475569;
+}
+QPushButton#ghostBtn {
+    background-color: #1B212E;
+    border: 1px solid #2A3244;
+    border-radius: 7px;
+    padding: 5px 11px;
+    color: #CBD5E1;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#ghostBtn:hover {
+    background-color: #242C3D;
+    border-color: #3A4763;
+    color: #FFFFFF;
+}
+QPushButton#ghostBtn:disabled {
+    background-color: #151922;
+    border-color: #202634;
+    color: #4D586E;
+}
 QPushButton#primary {
     background-color: #3B82F6;
     border: none;
@@ -229,6 +328,10 @@ QPushButton#primary {
 }
 QPushButton#primary:hover {
     background-color: #2563EB;
+}
+QPushButton#primary:disabled {
+    background-color: #1D2536;
+    color: #5C6B84;
 }
 QPushButton#heroPrimary {
     background-color: #3B82F6;
@@ -314,12 +417,484 @@ QScrollArea {
     border: none;
     background-color: transparent;
 }
+QPushButton#themeToggleBtn {
+    background-color: #1A202D;
+    border: 1px solid #2A3346;
+    border-radius: 8px;
+    padding: 8px 12px;
+    text-align: left;
+    color: #CBD5E1;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#themeToggleBtn:hover {
+    background-color: #232B3D;
+    border-color: #3B82F6;
+    color: #FFFFFF;
+}
+QComboBox QAbstractItemView {
+    background-color: #171C26;
+    color: #E6E9EF;
+    border: 1px solid #2E374A;
+    selection-background-color: #253652;
+    selection-color: #FFFFFF;
+}
+QFrame#hubToolCard {
+    background-color: #151B26;
+    border: 1px solid #242E42;
+    border-radius: 12px;
+}
+QFrame#hubToolCard:hover {
+    background-color: #192130;
+    border: 1px solid #3B5278;
+}
+QLabel#hubCatBadge {
+    background-color: #172554;
+    color: #93C5FD;
+    border: 1px solid #1E40AF;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 700;
+}
+QPushButton#filterPill {
+    background-color: #1A202D;
+    border: 1px solid #2B3447;
+    border-radius: 15px;
+    padding: 5px 14px;
+    color: #9BA7BE;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#filterPill:hover {
+    background-color: #232C3F;
+    color: #FFFFFF;
+}
+QPushButton#filterPill:checked {
+    background-color: #1E3A8A;
+    border: 1px solid #3B82F6;
+    color: #FFFFFF;
+}
 """
+
+LIGHT_STYLESHEET = """
+QMainWindow, QWidget {
+    background-color: #F4F6FA;
+    color: #0F172A;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+QToolTip {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    padding: 5px 8px;
+    border-radius: 6px;
+}
+QWidget#transparentHost, QLabel, QCheckBox {
+    background-color: transparent;
+}
+QCheckBox::indicator {
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1.5px solid #94A3B8;
+    background-color: #FFFFFF;
+}
+QCheckBox::indicator:hover {
+    border-color: #2563EB;
+}
+QCheckBox::indicator:checked {
+    background-color: #2563EB;
+    border: 1.5px solid #2563EB;
+}
+QCheckBox::indicator:indeterminate {
+    background-color: #D97706;
+    border: 1.5px solid #D97706;
+}
+QCheckBox::indicator:disabled {
+    background-color: #F1F5F9;
+    border: 1.5px solid #CBD5E1;
+}
+QFrame#sidebar {
+    background-color: #FFFFFF;
+    border-right: 1px solid #E2E8F0;
+}
+QLabel#brandTitle {
+    font-size: 21px;
+    font-weight: 800;
+    color: #0F172A;
+}
+QLabel#brandSub {
+    font-size: 11px;
+    color: #64748B;
+}
+QLabel#sidebarSection {
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748B;
+    padding: 6px 4px 2px 6px;
+}
+QPushButton#navBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px 11px;
+    text-align: left;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+}
+QPushButton#navBtn:hover {
+    background-color: #F1F5F9;
+    color: #0F172A;
+}
+QPushButton#navBtn:checked {
+    background-color: #EFF6FF;
+    border: 1px solid #3B82F6;
+    color: #1D4ED8;
+}
+QPushButton#themeToggleBtn {
+    background-color: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 8px 12px;
+    text-align: left;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#themeToggleBtn:hover {
+    background-color: #EFF6FF;
+    border-color: #3B82F6;
+    color: #1D4ED8;
+}
+QFrame#sidebarBinCard {
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 9px;
+}
+QFrame#card {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 11px;
+}
+QFrame#heroCard {
+    background-color: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    border-radius: 12px;
+}
+QFrame#groupCard {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+}
+QFrame#groupCard:hover {
+    background-color: #F8FAFC;
+    border: 1px solid #CBD5E1;
+}
+QLabel#heroTitle {
+    font-size: 19px;
+    font-weight: 700;
+    color: #0F172A;
+}
+QLabel#heroSubtitle {
+    color: #475569;
+    font-size: 12px;
+}
+QLabel#sectionTitle {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0F172A;
+}
+QLabel#groupTitle {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0F172A;
+}
+QLabel#groupSize {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0F172A;
+}
+QLabel#badgeSafe {
+    background-color: #ECFDF5;
+    color: #047857;
+    border: 1px solid #A7F3D0;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}
+QLabel#badgeCaution {
+    background-color: #FFFBEB;
+    color: #B45309;
+    border: 1px solid #FDE68A;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}
+QLabel#badgeDanger {
+    background-color: #FEF2F2;
+    color: #B91C1C;
+    border: 1px solid #FECACA;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 700;
+}
+QLabel#muted {
+    color: #64748B;
+    font-size: 12px;
+}
+QLabel#statValue {
+    font-size: 17px;
+    font-weight: 700;
+    color: #0F172A;
+}
+QLabel#statSafe {
+    font-size: 17px;
+    font-weight: 700;
+    color: #059669;
+}
+QLabel#statCaution {
+    font-size: 17px;
+    font-weight: 700;
+    color: #D97706;
+}
+QComboBox, QLineEdit {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 7px;
+    padding: 6px 10px;
+    color: #0F172A;
+    min-height: 20px;
+}
+QComboBox:focus, QLineEdit:focus {
+    border: 1px solid #2563EB;
+}
+QComboBox#driveCombo {
+    background-color: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 7px;
+    padding: 4px 10px;
+    color: #0F172A;
+    font-size: 13px;
+    font-weight: 700;
+    min-width: 145px;
+}
+QComboBox#driveCombo:hover {
+    background-color: #EFF6FF;
+    border-color: #2563EB;
+}
+QComboBox QAbstractItemView {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    selection-background-color: #DBEAFE;
+    selection-color: #0F172A;
+}
+QPushButton {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 7px;
+    padding: 7px 14px;
+    color: #1E293B;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: #F1F5F9;
+}
+QPushButton:disabled {
+    background-color: #F8FAFC;
+    color: #94A3B8;
+    border-color: #E2E8F0;
+}
+QPushButton#helpBtn {
+    background-color: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    border-radius: 10px;
+    padding: 0px;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 700;
+}
+QPushButton#helpBtn:hover {
+    background-color: #DBEAFE;
+    border-color: #2563EB;
+    color: #1D4ED8;
+}
+QPushButton#helpBtn:disabled {
+    background-color: #F8FAFC;
+    border-color: #E2E8F0;
+    color: #94A3B8;
+}
+QPushButton#ghostBtn {
+    background-color: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 7px;
+    padding: 5px 11px;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#ghostBtn:hover {
+    background-color: #E2E8F0;
+    border-color: #94A3B8;
+    color: #0F172A;
+}
+QPushButton#ghostBtn:disabled {
+    background-color: #F8FAFC;
+    border-color: #E2E8F0;
+    color: #94A3B8;
+}
+QPushButton#primary {
+    background-color: #2563EB;
+    border: none;
+    color: #FFFFFF;
+}
+QPushButton#primary:hover {
+    background-color: #1D4ED8;
+}
+QPushButton#primary:disabled {
+    background-color: #E2E8F0;
+    color: #94A3B8;
+}
+QPushButton#heroPrimary {
+    background-color: #2563EB;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+QPushButton#heroPrimary:hover {
+    background-color: #1D4ED8;
+}
+QPushButton#heroClean {
+    background-color: #059669;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+QPushButton#heroClean:hover {
+    background-color: #047857;
+}
+QPushButton#heroClean:disabled {
+    background-color: #E2E8F0;
+    color: #94A3B8;
+}
+QPushButton#success {
+    background-color: #059669;
+    border: none;
+    color: #FFFFFF;
+}
+QPushButton#success:hover {
+    background-color: #047857;
+}
+QPushButton#success:disabled {
+    background-color: #E2E8F0;
+    color: #94A3B8;
+}
+QPushButton#danger {
+    background-color: #DC2626;
+    border: none;
+    color: #FFFFFF;
+}
+QPushButton#danger:hover {
+    background-color: #B91C1C;
+}
+QPushButton#danger:disabled {
+    background-color: #F1F5F9;
+    color: #94A3B8;
+}
+QTableWidget, QTreeWidget {
+    background-color: #FFFFFF;
+    alternate-background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    gridline-color: #E2E8F0;
+    selection-background-color: #DBEAFE;
+    selection-color: #0F172A;
+}
+QHeaderView::section {
+    background-color: #F8FAFC;
+    color: #475569;
+    padding: 8px;
+    border: none;
+    border-bottom: 1px solid #E2E8F0;
+    font-weight: 600;
+}
+QProgressBar {
+    background-color: #E2E8F0;
+    border: 1px solid #CBD5E1;
+    border-radius: 5px;
+    height: 8px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    background-color: #2563EB;
+    border-radius: 4px;
+}
+QScrollArea {
+    border: none;
+    background-color: transparent;
+}
+QFrame#hubToolCard {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+}
+QFrame#hubToolCard:hover {
+    background-color: #F8FAFC;
+    border: 1px solid #3B82F6;
+}
+QLabel#hubCatBadge {
+    background-color: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #BFDBFE;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 700;
+}
+QPushButton#filterPill {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 15px;
+    padding: 5px 14px;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#filterPill:hover {
+    background-color: #F1F5F9;
+    color: #0F172A;
+}
+QPushButton#filterPill:checked {
+    background-color: #2563EB;
+    border: 1px solid #2563EB;
+    color: #FFFFFF;
+}
+"""
+
+STYLESHEET = DARK_STYLESHEET
 
 SAFETY_BADGE = {
     SafetyLevel.SAFE: ("Seguro", QColor("#34D399")),
     SafetyLevel.CAUTION: ("Precaución", QColor("#FBBF24")),
     SafetyLevel.PROTECTED: ("Protegido", QColor("#F87171")),
+}
+
+SAFETY_BADGE_LIGHT = {
+    SafetyLevel.SAFE: ("Seguro", QColor("#059669")),
+    SafetyLevel.CAUTION: ("Precaución", QColor("#B45309")),
+    SafetyLevel.PROTECTED: ("Protegido", QColor("#DC2626")),
 }
 
 _ROLE_PAYLOAD = Qt.ItemDataRole.UserRole
@@ -328,50 +903,89 @@ _ROLE_PERCENT = Qt.ItemDataRole.UserRole + 2
 _ROLE_LOADED = Qt.ItemDataRole.UserRole + 3
 
 
+def _safety_badge_kind(level: SafetyLevel) -> str:
+    if level == SafetyLevel.SAFE:
+        return "safe"
+    if level == SafetyLevel.PROTECTED:
+        return "danger"
+    return "caution"
+
+
 @dataclass(frozen=True)
 class _FriendlyGroupSpec:
     key: str
     title: str
     badge_text: str
     is_safe_default: bool
-    description: str
+    help_body: str
 
 
 _FRIENDLY_GROUPS: Tuple[_FriendlyGroupSpec, ...] = (
     _FriendlyGroupSpec(
         key="gpu_games",
         title="Gráficos, Drivers y Juegos",
-        badge_text="100% Seguro",
+        badge_text="Seguro",
         is_safe_default=True,
-        description="Cachés de shaders de NVIDIA DirectX/OpenGL, Direct3D, Steam, Epic e instaladores antiguos de drivers.",
+        help_body=(
+            "Qué incluye:\n"
+            "• Cachés de shaders de NVIDIA (DXCache, GLCache), Direct3D y AMD.\n"
+            "• Archivos temporales de Steam, Epic Games e instaladores antiguos de drivers.\n\n"
+            "¿Es seguro limpiarlo?\n"
+            "Sí. Tus juegos y programas volverán a generar los shaders cuando los necesiten; "
+            "no borra partidas guardadas ni configuraciones."
+        ),
     ),
     _FriendlyGroupSpec(
         key="browsers_apps",
-        title="Navegadores y Aplicaciones",
-        badge_text="100% Seguro",
+        title="Navegadores y Apps",
+        badge_text="Seguro",
         is_safe_default=True,
-        description="Caché web y multimedia de Chrome, Edge, Firefox, Discord, Spotify, Teams y apps (conserva contraseñas y sesiones).",
+        help_body=(
+            "Qué incluye:\n"
+            "• Caché web y multimedia temporal de Chrome, Edge, Firefox, Brave, Opera, "
+            "Discord, Spotify, Teams, Slack y OBS.\n\n"
+            "¿Pierdo mis contraseñas o sesiones?\n"
+            "No. Solo limpia archivos temporales de carga rápida; tus cuentas, historial y favoritos quedan intactos."
+        ),
     ),
     _FriendlyGroupSpec(
         key="windows_system",
-        title="Temporales de Windows y Sistema",
-        badge_text="100% Seguro",
+        title="Temporales de Windows",
+        badge_text="Seguro",
         is_safe_default=True,
-        description="Archivos temporales del sistema, actualizaciones antiguas de Windows Update, registros (.log) y volcados (.dmp).",
+        help_body=(
+            "Qué incluye:\n"
+            "• Carpetas temporales de Windows y de usuario (Temp).\n"
+            "• Descargas residuales de Windows Update, registros (.log), volcados (.dmp) y Prefetch.\n\n"
+            "¿Afecta al sistema?\n"
+            "No. Los archivos que Windows esté usando en este momento se omiten automáticamente."
+        ),
     ),
     _FriendlyGroupSpec(
         key="downloads",
         title="Descargas e Instaladores",
-        badge_text="Revisión sugerida",
+        badge_text="Revisar",
         is_safe_default=False,
-        description="Descargas incompletas (.crdownload/.part) e instaladores antiguos (.exe/.msi/.iso) guardados en tu carpeta Descargas.",
+        help_body=(
+            "Qué incluye:\n"
+            "• Descargas interrumpidas (.crdownload, .part).\n"
+            "• Instaladores antiguos (.exe, .msi, .iso) acumulados en tu carpeta Descargas.\n\n"
+            "Recomendación:\n"
+            "Pulsa 'Ver' antes de marcarla si quieres conservar algún instalador importante."
+        ),
     ),
     _FriendlyGroupSpec(
         key="appdata_dev",
-        title="Datos de Apps (AppData) y Proyectos",
-        badge_text="Opcional / Precaución",
+        title="AppData y Proyectos",
+        badge_text="Opcional",
         is_safe_default=False,
-        description="Carpetas pesadas de programas en AppData y entornos de desarrollo. Márcalas solo si ya desinstalaste la app o no usas el proyecto.",
+        help_body=(
+            "Qué incluye:\n"
+            "• Carpetas pesadas de programas en AppData.\n"
+            "• Cachés y entornos de desarrollo (node_modules, .venv, .gradle, .cache).\n\n"
+            "Recomendación:\n"
+            "Márcala solo para programas que ya desinstalaste o proyectos que no necesitas en este momento."
+        ),
     ),
 )
 
@@ -444,6 +1058,10 @@ class NumericTreeWidgetItem(QTreeWidgetItem):
 class PercentBarDelegate(QStyledItemDelegate):
     """Dibuja una barra visual de porcentaje estilo WizTree dentro de la columna %."""
 
+    def __init__(self, parent=None, is_light_fn=None) -> None:
+        super().__init__(parent)
+        self._is_light_fn = is_light_fn
+
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         super().paint(painter, option, index)
         pct = index.data(_ROLE_PERCENT)
@@ -456,14 +1074,29 @@ class PercentBarDelegate(QStyledItemDelegate):
             max(0, int((option.rect.width() - 12) * (pct_val / 100.0))),
             3,
         )
+        is_light = bool(self._is_light_fn()) if self._is_light_fn else False
+        track_color = QColor("#E2E8F0") if is_light else QColor("#232936")
         painter.save()
         painter.fillRect(
             QRect(option.rect.left() + 6, option.rect.bottom() - 5, option.rect.width() - 12, 3),
-            QColor("#232936"),
+            track_color,
         )
-        color = QColor("#3B82F6") if pct_val < 50 else QColor("#F59E0B")
+        color = QColor("#2563EB" if is_light else "#3B82F6") if pct_val < 50 else QColor("#F59E0B")
         painter.fillRect(bar_rect, color)
         painter.restore()
+
+
+class _AutoRefreshComboBox(QComboBox):
+    """ComboBox que refresca automáticamente las unidades conectadas al desplegarse."""
+
+    def __init__(self, before_popup=None, parent=None) -> None:
+        super().__init__(parent)
+        self._before_popup = before_popup
+
+    def showPopup(self) -> None:
+        if self._before_popup is not None:
+            self._before_popup()
+        super().showPopup()
 
 
 class PCleanerWindow(QMainWindow):
@@ -473,11 +1106,15 @@ class PCleanerWindow(QMainWindow):
         self.setWindowTitle("PCleaner — Analizador de Espacio y Limpieza Inteligente")
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
-        self.setStyleSheet(STYLESHEET)
+
+        saved_theme = str(QSettings("MediaHub", "PCleaner").value("theme", "dark"))
+        self._theme: str = "light" if saved_theme == "light" else "dark"
 
         self._disks: List[DiskInfo] = []
+        self._selected_disk_mount: Optional[str] = None
         self._root_node: Optional[FolderNode] = None
         self._active_treemap_folder: Optional[FolderNode] = None
+        self._selected_tree_payload: object = None
         self._node_by_path: Dict[str, FolderNode] = {}
         self._tree_worker: Optional[TreeScanWorker] = None
 
@@ -492,9 +1129,10 @@ class PCleanerWindow(QMainWindow):
         self._smart_scan_worker: Optional[SmartCleanScanWorker] = None
         self._smart_exec_worker: Optional[SmartCleanExecuteWorker] = None
 
-        self._nav_buttons: List[QPushButton] = []
+        self._nav_buttons: Dict[int, QPushButton] = {}
 
         self._build_ui()
+        self._apply_theme(self._theme, persist=False)
         self._load_targets()
         self._refresh_recycle_bin_button()
 
@@ -521,74 +1159,155 @@ class PCleanerWindow(QMainWindow):
         right_v.addWidget(self._build_disk_health_banner())
 
         self.stack = QStackedWidget()
+        self.hub_view = ToolsHubWidget()
+        self.security_view = MalwareScannerWidget()
+        self.privacy_view = PrivacyProtectionWidget()
+        self.network_view = NetworkSecurityWidget()
+        self.recovery_view = FileRecoveryWidget()
+        self.disk_health_view = DiskHealthWidget()
+
+        self.stack.addWidget(self.hub_view)
         self.stack.addWidget(self._build_smart_cleaner_tab())
         self.stack.addWidget(self._build_wiztree_tab())
         self.stack.addWidget(self._build_top_files_tab())
+        self.stack.addWidget(self.security_view)
+        self.stack.addWidget(self.privacy_view)
+        self.stack.addWidget(self.network_view)
+        self.stack.addWidget(self.recovery_view)
+        self.stack.addWidget(self.disk_health_view)
         right_v.addWidget(self.stack, 1)
 
         main_h.addWidget(right_area, 1)
+
+        # Conectar señales de Hub, Seguridad, Privacidad, Red, Recuperación y Discos
+        self.hub_view.tool_requested.connect(self._switch_page)
+        self.security_view.status_changed.connect(
+            lambda txt, obj: self.hub_view.update_tool_badge("security", txt, obj)
+        )
+        self.security_view.recycle_bin_changed.connect(self._on_external_recycle_bin_change)
+        self.privacy_view.status_changed.connect(
+            lambda txt, obj: self.hub_view.update_tool_badge("privacy", txt, obj)
+        )
+        self.privacy_view.recycle_bin_changed.connect(self._on_external_recycle_bin_change)
+        self.network_view.status_changed.connect(
+            lambda txt, obj: self.hub_view.update_tool_badge("network", txt, obj)
+        )
+        self.recovery_view.status_changed.connect(
+            lambda txt, obj: self.hub_view.update_tool_badge("recovery", txt, obj)
+        )
+        self.recovery_view.recycle_bin_changed.connect(self._on_external_recycle_bin_change)
+        self.disk_health_view.status_changed.connect(
+            lambda txt, obj: self.hub_view.update_tool_badge("disk_health", txt, obj)
+        )
 
         # Adaptador compatible con `.tabs`
         self.tabs = _StackTabsAdapter(
             self.stack,
             [
+                "Inicio — Centro de Herramientas",
                 "Limpieza Inteligente (Todo el PC)",
                 "Explorador de Espacio (WizTree)",
                 "Archivos Más Pesados",
+                "Malware y Spyware",
+                "Privacidad y Rastros",
+                "Seguridad de Red",
+                "Recuperador de Archivos",
+                "Salud de Discos (SMART)",
             ],
             self._switch_page,
         )
         self._switch_page(0)
+        self.security_view.refresh_initial_defender_badge()
+        self.network_view.refresh_initial_firewall_badge()
+        self.recovery_view.refresh_initial_badge()
+
+    def _on_external_recycle_bin_change(self) -> None:
+        self._refresh_recycle_bin_button()
+        self._update_disk_health_banner()
 
     def _build_sidebar(self) -> QFrame:
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(235)
         v = QVBoxLayout(sidebar)
-        v.setContentsMargins(14, 18, 14, 16)
-        v.setSpacing(8)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(3)
 
         brand_title = QLabel("PCleaner")
         brand_title.setObjectName("brandTitle")
-        brand_sub = QLabel("Espacio y Limpieza Segura")
+        brand_sub = QLabel("Centro de Herramientas")
         brand_sub.setObjectName("brandSub")
         v.addWidget(brand_title)
         v.addWidget(brand_sub)
-        v.addSpacing(12)
+        v.addSpacing(4)
 
         # Botones de navegación con emojis únicamente aquí
-        nav_specs = [
-            ("🧹  Limpieza Rápida", 0),
-            ("📊  Mapa de Espacio", 1),
-            ("📦  Archivos Grandes", 2),
+        nav_entries = [
+            (None, "🏠  Inicio", 0),
+            ("ESPACIO Y ARCHIVOS", "🧹  Limpieza Rápida", 1),
+            (None, "📊  Mapa de Espacio", 2),
+            (None, "📦  Archivos Grandes", 3),
+            (None, "♻️  Recuperar Archivos", 7),
+            (None, "💽  Salud de Discos", 8),
+            ("SEGURIDAD Y RED", "🛡️  Malware y Spyware", 4),
+            (None, "🔒  Privacidad", 5),
+            (None, "🌐  Seguridad de Red", 6),
         ]
-        for text, page_idx in nav_specs:
+        for section_title, text, page_idx in nav_entries:
+            if section_title:
+                sec_lbl = QLabel(section_title)
+                sec_lbl.setObjectName("sidebarSection")
+                v.addWidget(sec_lbl)
             btn = QPushButton(text)
             btn.setObjectName("navBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _checked, idx=page_idx: self._switch_page(idx))
-            self._nav_buttons.append(btn)
+            self._nav_buttons[page_idx] = btn
             v.addWidget(btn)
 
         v.addStretch()
+
+        # Botón de cambio de tema (Modo Claro / Modo Oscuro) en la barra lateral
+        self.theme_toggle_btn = QPushButton("☀️  Modo Claro")
+        self.theme_toggle_btn.setObjectName("themeToggleBtn")
+        self.theme_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.theme_toggle_btn.setToolTip("Cambiar entre modo claro y modo oscuro")
+        self.theme_toggle_btn.clicked.connect(self._toggle_theme)
+        v.addWidget(self.theme_toggle_btn)
 
         # Tarjeta inferior de Papelera de Reciclaje en la barra lateral
         bin_card = QFrame()
         bin_card.setObjectName("sidebarBinCard")
         bin_v = QVBoxLayout(bin_card)
         bin_v.setContentsMargins(10, 10, 10, 10)
-        bin_v.setSpacing(6)
+        bin_v.setSpacing(7)
 
-        bin_lbl = QLabel("Papelera de Windows")
+        bin_hdr = QHBoxLayout()
+        bin_hdr.setSpacing(6)
+        bin_lbl = QLabel("Papelera")
         bin_lbl.setObjectName("muted")
-        self.smart_empty_bin_btn = QPushButton("🗑️  Vaciar Papelera (0 B)")
-        self.smart_empty_bin_btn.setToolTip(
-            "Vacía la Papelera de Reciclaje de Windows para recuperar definitivamente el espacio en disco."
+        bin_help = HelpButton(
+            "Papelera de Windows",
+            (
+                "Todo lo que limpias con PCleaner se envía primero a la Papelera de Reciclaje "
+                "para que puedas restaurarlo si te arrepientes.\n\n"
+                "Cuando estés seguro, pulsa 'Vaciar' para liberar el espacio definitivamente en tu disco."
+            ),
+            badge_text="Reversible",
+            badge_kind="safe",
+            tooltip="¿Por qué vaciar la papelera?",
         )
+        bin_hdr.addWidget(bin_lbl)
+        bin_hdr.addStretch()
+        bin_hdr.addWidget(bin_help)
+
+        self.smart_empty_bin_btn = QPushButton("🗑️  Vaciar (0 B)")
+        self.smart_empty_bin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.smart_empty_bin_btn.setToolTip("Vacía la Papelera de Windows para liberar espacio definitivo.")
         self.smart_empty_bin_btn.clicked.connect(self._empty_recycle_bin)
 
-        bin_v.addWidget(bin_lbl)
+        bin_v.addLayout(bin_hdr)
         bin_v.addWidget(self.smart_empty_bin_btn)
         v.addWidget(bin_card)
 
@@ -599,42 +1318,89 @@ class PCleanerWindow(QMainWindow):
         card.setObjectName("card")
         h = QHBoxLayout(card)
         h.setContentsMargins(14, 10, 14, 10)
-        h.setSpacing(14)
+        h.setSpacing(10)
 
-        left_col = QVBoxLayout()
-        left_col.setSpacing(4)
+        self.health_drive_combo = _AutoRefreshComboBox(before_popup=self._refresh_disks_for_popup)
+        self.health_drive_combo.setObjectName("driveCombo")
+        self.health_drive_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.health_drive_combo.setToolTip("Cambiar de disco o unidad conectada")
+        self.health_drive_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.health_drive_combo.currentIndexChanged.connect(self._on_health_drive_changed)
 
-        top_row = QHBoxLayout()
-        top_row.setSpacing(8)
-        self.health_drive_label = QLabel("Estado del Disco Principal")
-        self.health_drive_label.setObjectName("sectionTitle")
         self.health_badge_label = QLabel("Saludable")
         self.health_badge_label.setObjectName("badgeSafe")
-        top_row.addWidget(self.health_drive_label)
-        top_row.addWidget(self.health_badge_label)
-        top_row.addStretch()
+        health_help = HelpButton(
+            "Estado del Disco",
+            (
+                "Cambia entre cualquiera de tus discos o unidades USB conectadas desde el selector.\n\n"
+                "• Saludable (< 78%): Espacio cómodo para Windows y tus apps.\n"
+                "• Moderado (78% - 89%): Conviene limpiar temporales pronto.\n"
+                "• Crítico (90% o más): El disco está casi lleno y el PC puede volverse lento."
+            ),
+            badge_text="Indicador",
+            badge_kind="info",
+            tooltip="¿Qué significan los colores del disco?",
+        )
 
-        self.health_detail_label = QLabel("Calculando espacio libre en tus unidades...")
+        self.health_detail_label = QLabel("Calculando espacio...")
         self.health_detail_label.setObjectName("muted")
 
-        left_col.addLayout(top_row)
-        left_col.addWidget(self.health_detail_label)
-
         self.health_progress = QProgressBar()
-        self.health_progress.setFixedWidth(240)
+        self.health_progress.setFixedWidth(210)
         self.health_progress.setTextVisible(False)
         self.health_progress.setRange(0, 100)
         self.health_progress.setValue(0)
 
-        h.addLayout(left_col, 1)
+        h.addWidget(self.health_drive_combo)
+        h.addWidget(self.health_badge_label)
+        h.addWidget(health_help)
+        h.addSpacing(6)
+        h.addWidget(self.health_detail_label, 1)
         h.addWidget(self.health_progress)
         return card
 
     def _switch_page(self, index: int) -> None:
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
-            for i, btn in enumerate(self._nav_buttons):
-                btn.setChecked(i == index)
+            for page_idx, btn in self._nav_buttons.items():
+                btn.setChecked(page_idx == index)
+
+    def _safety_badge(self, level: SafetyLevel) -> Tuple[str, QColor]:
+        table = SAFETY_BADGE_LIGHT if self._theme == "light" else SAFETY_BADGE
+        return table[level]
+
+    def _toggle_theme(self) -> None:
+        next_theme = "light" if self._theme == "dark" else "dark"
+        self._apply_theme(next_theme, persist=True)
+
+    def _apply_theme(self, theme: str, persist: bool = True) -> None:
+        self._theme = "light" if theme == "light" else "dark"
+        is_light = self._theme == "light"
+
+        self.setStyleSheet(LIGHT_STYLESHEET if is_light else DARK_STYLESHEET)
+        set_help_theme(self._theme)
+        self.treemap.set_theme(self._theme)
+        self.security_view.apply_theme(self._theme)
+        self.privacy_view.apply_theme(self._theme)
+        self.network_view.apply_theme(self._theme)
+        self.recovery_view.apply_theme(self._theme)
+        self.disk_health_view.apply_theme(self._theme)
+
+        # Botón ubicado en la barra lateral (único lugar donde se permiten emojis)
+        self.theme_toggle_btn.setText("🌙  Modo Oscuro" if is_light else "☀️  Modo Claro")
+
+        # Refrescar colores dinámicos en tablas, árbol y banner de disco
+        if self._disks:
+            self._update_disk_health_banner()
+        if self._root_node is not None:
+            self._refresh_tree_root_view()
+        if self._filtered_smart_targets:
+            self._populate_smart_table(self._filtered_smart_targets)
+        if self._filtered_results:
+            self._populate_table(self._filtered_results)
+
+        if persist:
+            QSettings("MediaHub", "PCleaner").setValue("theme", self._theme)
 
     # ------------------------------------------------------------------
     # Vista 0: Limpieza Rápida (Hero 1-Clic + Tarjetas Amigables + Detalle)
@@ -654,26 +1420,41 @@ class PCleanerWindow(QMainWindow):
 
         hero_text_col = QVBoxLayout()
         hero_text_col.setSpacing(4)
-        self.hero_title_label = QLabel("Analiza tu PC para encontrar archivos temporales y basura")
+
+        hero_title_row = QHBoxLayout()
+        hero_title_row.setSpacing(8)
+        self.hero_title_label = QLabel("Limpieza Rápida")
         self.hero_title_label.setObjectName("heroTitle")
-        self.hero_subtitle_label = QLabel(
-            "Revisa automáticamente Windows, NVIDIA/AMD, navegadores, juegos, descargas y AppData. "
-            "Nada se borra de forma permanente: todo se envía a la Papelera de Reciclaje."
+        hero_help = HelpButton(
+            "¿Cómo funciona la Limpieza Rápida?",
+            (
+                "Escanea todo tu equipo buscando archivos temporales, cachés de gráficos (NVIDIA/AMD), "
+                "navegadores, juegos, descargas y carpetas pesadas en AppData.\n\n"
+                "• Nada se borra de forma permanente: todo se envía a la Papelera de Reciclaje.\n"
+                "• Los archivos en uso por Windows o programas abiertos se omiten solos."
+            ),
+            badge_text="Seguro",
+            badge_kind="safe",
+            tooltip="¿Qué hace la Limpieza Rápida?",
         )
+        hero_title_row.addWidget(self.hero_title_label)
+        hero_title_row.addWidget(hero_help)
+        hero_title_row.addStretch()
+
+        self.hero_subtitle_label = QLabel("Todo se envía a la Papelera de Reciclaje.")
         self.hero_subtitle_label.setObjectName("heroSubtitle")
-        self.hero_subtitle_label.setWordWrap(True)
-        hero_text_col.addWidget(self.hero_title_label)
+        hero_text_col.addLayout(hero_title_row)
         hero_text_col.addWidget(self.hero_subtitle_label)
 
         hero_btn_col = QHBoxLayout()
         hero_btn_col.setSpacing(10)
 
-        self.smart_scan_btn = QPushButton("Analizar mi PC")
+        self.smart_scan_btn = QPushButton("Analizar PC")
         self.smart_scan_btn.setObjectName("heroPrimary")
         self.smart_scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.smart_scan_btn.clicked.connect(self._toggle_smart_scan)
 
-        self.smart_clean_btn = QPushButton("Liberar Seleccionados")
+        self.smart_clean_btn = QPushButton("Limpiar")
         self.smart_clean_btn.setObjectName("heroClean")
         self.smart_clean_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.smart_clean_btn.setEnabled(False)
@@ -686,27 +1467,39 @@ class PCleanerWindow(QMainWindow):
         hero_h.addLayout(hero_btn_col)
         layout.addWidget(hero_card)
 
-        # 2. Tarjetas de resumen rápido
+        # 2. Tarjetas de resumen rápido (limpias, con '?' explicativo)
         stats_row = QHBoxLayout()
         stats_row.setSpacing(10)
 
         self.smart_safe_val, card_safe = self._make_stat_card(
-            "Espacio 100% Seguro para Liberar",
+            "Seguro para liberar",
             "0 B",
             "statSafe",
-            "Temporales, cachés de GPU, juegos, navegadores y Windows Update",
+            help_title="Espacio Seguro para Liberar",
+            help_body=(
+                "Suma de archivos temporales y cachés que puedes limpiar sin riesgo: "
+                "shaders de GPU, navegadores, juegos, Windows Temp y descargas antiguas de Windows Update."
+            ),
+            help_badge=("Seguro", "safe"),
         )
         self.smart_caution_val, card_caution = self._make_stat_card(
-            "Elementos Opcionales por Revisar",
+            "Opcional por revisar",
             "0 B",
             "statCaution",
-            "Instaladores en Descargas, carpetas de AppData y entornos de proyectos",
+            help_title="Elementos Opcionales",
+            help_body=(
+                "Instaladores antiguos en Descargas, carpetas pesadas en AppData y entornos de proyectos.\n\n"
+                "No se marcan automáticamente: revísalos antes si deseas ganar espacio extra."
+            ),
+            help_badge=("Revisar", "caution"),
         )
         self.smart_total_val, card_total = self._make_stat_card(
-            "Total Detectado en el Equipo",
+            "Total detectado",
             "0 B",
             "statValue",
-            "Suma total de archivos temporales y carpetas pesadas encontradas",
+            help_title="Total Detectado",
+            help_body="Suma combinada de todos los elementos seguros y opcionales encontrados en tu equipo.",
+            help_badge=("Resumen", "info"),
         )
 
         stats_row.addWidget(card_safe, 1)
@@ -714,44 +1507,58 @@ class PCleanerWindow(QMainWindow):
         stats_row.addWidget(card_total, 1)
         layout.addLayout(stats_row)
 
-        # 3. Tarjetas Categorizadas Amigables (Sin emojis)
+        # 3. Tarjetas Categorizadas Amigables (1 sola línea limpia + '?')
         groups_header = QHBoxLayout()
-        groups_title = QLabel("Categorías de Limpieza (Marca lo que deseas enviar a la Papelera)")
-        groups_title.setObjectName("sectionTitle")
+        groups_header.setSpacing(8)
+        self.groups_title_label = QLabel("Categorías")
+        self.groups_title_label.setObjectName("sectionTitle")
+        groups_help = HelpButton(
+            "Categorías de Limpieza",
+            (
+                "Marca las categorías que quieras enviar a la Papelera de Reciclaje.\n\n"
+                "• Pulsa '?' en cualquier categoría para saber exactamente qué incluye.\n"
+                "• Pulsa 'Ver' para inspeccionar cada carpeta individual antes de limpiar."
+            ),
+            badge_text="Guía",
+            badge_kind="info",
+            tooltip="¿Cómo usar las categorías?",
+        )
 
-        self.smart_select_safe_btn = QPushButton("Marcar recomendados (Seguros)")
+        self.smart_select_safe_btn = QPushButton("Solo seguros")
+        self.smart_select_safe_btn.setObjectName("ghostBtn")
+        self.smart_select_safe_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.smart_select_safe_btn.setEnabled(False)
         self.smart_select_safe_btn.clicked.connect(self._select_all_safe_smart)
 
-        self.smart_unselect_btn = QPushButton("Desmarcar todo")
+        self.smart_unselect_btn = QPushButton("Ninguno")
+        self.smart_unselect_btn.setObjectName("ghostBtn")
+        self.smart_unselect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.smart_unselect_btn.setEnabled(False)
         self.smart_unselect_btn.clicked.connect(self._unselect_all_smart)
 
-        self.toggle_details_btn = QPushButton("Ver lista detallada")
+        self.toggle_details_btn = QPushButton("Ver detalles")
+        self.toggle_details_btn.setObjectName("ghostBtn")
+        self.toggle_details_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_details_btn.clicked.connect(self._toggle_details_panel)
 
-        groups_header.addWidget(groups_title)
+        groups_header.addWidget(self.groups_title_label)
+        groups_header.addWidget(groups_help)
         groups_header.addStretch()
         groups_header.addWidget(self.smart_select_safe_btn)
         groups_header.addWidget(self.smart_unselect_btn)
         groups_header.addWidget(self.toggle_details_btn)
         layout.addLayout(groups_header)
 
-        cards_container = QWidget()
-        cards_v = QVBoxLayout(cards_container)
+        self.cards_container = QWidget()
+        cards_v = QVBoxLayout(self.cards_container)
         cards_v.setContentsMargins(0, 0, 0, 0)
-        cards_v.setSpacing(6)
+        cards_v.setSpacing(7)
 
         for spec in _FRIENDLY_GROUPS:
             cards_v.addWidget(self._create_friendly_group_card(spec))
 
-        layout.addWidget(cards_container)
-
-        self.smart_status_label = QLabel(
-            "Pulsa 'Analizar mi PC' para buscar archivos temporales y cachés en todo el equipo."
-        )
-        self.smart_status_label.setObjectName("muted")
-        layout.addWidget(self.smart_status_label)
+        cards_v.addStretch()
+        layout.addWidget(self.cards_container, 1)
 
         # 4. Panel Desplegable de Lista Detallada (para ver rutas individuales)
         self.details_container = QWidget()
@@ -763,20 +1570,19 @@ class PCleanerWindow(QMainWindow):
         filter_row.setSpacing(8)
 
         self.smart_search_input = QLineEdit()
-        self.smart_search_input.setPlaceholderText(
-            "Buscar en el detalle (ej. nvidia, steam, temp, chrome, appdata, descargas)..."
-        )
+        self.smart_search_input.setPlaceholderText("Buscar (nvidia, steam, chrome, temp...)")
         self.smart_search_input.textChanged.connect(self._apply_smart_filters)
 
         self.smart_user_filter = QComboBox()
-        self.smart_user_filter.addItem("Usuario: Todos", "all")
+        self.smart_user_filter.addItem("Todos los usuarios", "all")
         self.smart_user_filter.currentIndexChanged.connect(self._apply_smart_filters)
 
         self.smart_cat_filter = QComboBox()
-        self.smart_cat_filter.addItem("Categoría: Todas", "all")
+        self.smart_cat_filter.addItem("Todas las categorías", "all")
         self.smart_cat_filter.currentIndexChanged.connect(self._apply_smart_filters)
 
-        self.clear_group_filter_btn = QPushButton("Mostrar todas las categorías")
+        self.clear_group_filter_btn = QPushButton("Ver todas")
+        self.clear_group_filter_btn.setObjectName("ghostBtn")
         self.clear_group_filter_btn.setVisible(False)
         self.clear_group_filter_btn.clicked.connect(self._clear_group_filter)
 
@@ -789,13 +1595,13 @@ class PCleanerWindow(QMainWindow):
         self.smart_table = QTableWidget(0, 7)
         self.smart_table.setHorizontalHeaderLabels(
             [
-                "Elemento / Aplicación",
+                "Elemento",
                 "Usuario",
                 "Categoría",
                 "Tamaño",
                 "Archivos",
                 "Seguridad",
-                "¿Qué es y qué pasa si lo elimino?",
+                "Info",
             ]
         )
         self.smart_table.setAlternatingRowColors(True)
@@ -806,14 +1612,14 @@ class PCleanerWindow(QMainWindow):
         self.smart_table.setSortingEnabled(True)
 
         s_hdr = self.smart_table.horizontalHeader()
-        s_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        s_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         s_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         s_hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         s_hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         s_hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         s_hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        s_hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
-        self.smart_table.setColumnWidth(0, 250)
+        s_hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
+        self.smart_table.setColumnWidth(6, 48)
 
         self.smart_table.itemSelectionChanged.connect(self._on_smart_selection_changed)
         self.smart_table.itemChanged.connect(self._on_smart_item_changed)
@@ -825,29 +1631,31 @@ class PCleanerWindow(QMainWindow):
         d_layout.setContentsMargins(12, 8, 12, 8)
         d_layout.setSpacing(10)
 
-        d_col = QVBoxLayout()
-        d_col.setSpacing(2)
-        self.smart_detail_title = QLabel("Selecciona una fila de la tabla para ver su ruta exacta.")
-        self.smart_detail_title.setWordWrap(True)
-        self.smart_detail_desc = QLabel(
-            "Puedes abrir cualquier carpeta en el Explorador de Windows antes de decidir limpiarla."
-        )
-        self.smart_detail_desc.setObjectName("muted")
-        self.smart_detail_desc.setWordWrap(True)
-        d_col.addWidget(self.smart_detail_title)
-        d_col.addWidget(self.smart_detail_desc)
+        self.smart_detail_title = QLabel("Selecciona una fila o pulsa '?' para ver detalles.")
+        self.smart_detail_title.setObjectName("muted")
 
-        self.smart_open_btn = QPushButton("Abrir en Explorador")
+        self.smart_detail_help_btn = HelpButton(
+            tooltip="Ver qué es y si conviene limpiarlo",
+            dynamic_provider=self._get_smart_selected_help,
+        )
+        self.smart_detail_help_btn.setEnabled(False)
+
+        self.smart_open_btn = QPushButton("Abrir carpeta")
+        self.smart_open_btn.setObjectName("ghostBtn")
         self.smart_open_btn.setEnabled(False)
         self.smart_open_btn.clicked.connect(self._open_smart_selected)
 
-        d_layout.addLayout(d_col, 1)
+        d_layout.addWidget(self.smart_detail_title, 1)
+        d_layout.addWidget(self.smart_detail_help_btn)
         d_layout.addWidget(self.smart_open_btn)
         details_v.addWidget(detail_card)
 
         self.details_container.setVisible(False)
         layout.addWidget(self.details_container, 1)
-        layout.addStretch()
+
+        self.smart_status_label = QLabel("Listo para analizar.")
+        self.smart_status_label.setObjectName("muted")
+        layout.addWidget(self.smart_status_label)
 
         return page
 
@@ -855,55 +1663,48 @@ class PCleanerWindow(QMainWindow):
         card = QFrame()
         card.setObjectName("groupCard")
         h = QHBoxLayout(card)
-        h.setContentsMargins(14, 9, 14, 9)
-        h.setSpacing(12)
+        h.setContentsMargins(14, 10, 14, 10)
+        h.setSpacing(10)
 
         chk = QCheckBox()
         chk.setEnabled(False)
         chk.clicked.connect(lambda checked, k=spec.key: self._on_group_checkbox_clicked(k, checked))
 
-        info_col = QVBoxLayout()
-        info_col.setSpacing(2)
-
-        title_row = QHBoxLayout()
-        title_row.setSpacing(8)
         t_lbl = QLabel(spec.title)
         t_lbl.setObjectName("groupTitle")
+
         badge_lbl = QLabel(spec.badge_text)
         badge_lbl.setObjectName("badgeSafe" if spec.is_safe_default else "badgeCaution")
-        title_row.addWidget(t_lbl)
-        title_row.addWidget(badge_lbl)
-        title_row.addStretch()
 
-        desc_lbl = QLabel(spec.description)
-        desc_lbl.setObjectName("muted")
-        desc_lbl.setWordWrap(True)
+        help_btn = HelpButton(
+            spec.title,
+            spec.help_body,
+            badge_text=spec.badge_text,
+            badge_kind="safe" if spec.is_safe_default else "caution",
+            tooltip=f"¿Qué incluye '{spec.title}'?",
+        )
 
-        info_col.addLayout(title_row)
-        info_col.addWidget(desc_lbl)
-
-        right_col = QHBoxLayout()
-        right_col.setSpacing(10)
         size_lbl = QLabel("0 B")
         size_lbl.setObjectName("groupSize")
-        count_lbl = QLabel("Sin elementos")
+        count_lbl = QLabel("—")
         count_lbl.setObjectName("muted")
 
-        size_stack = QVBoxLayout()
-        size_stack.setSpacing(1)
-        size_stack.addWidget(size_lbl, 0, Qt.AlignmentFlag.AlignRight)
-        size_stack.addWidget(count_lbl, 0, Qt.AlignmentFlag.AlignRight)
-
-        view_btn = QPushButton("Ver elementos")
+        view_btn = QPushButton("Ver")
+        view_btn.setObjectName("ghostBtn")
+        view_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         view_btn.setEnabled(False)
         view_btn.clicked.connect(lambda _c, k=spec.key: self._show_group_in_detail_table(k))
 
-        right_col.addLayout(size_stack)
-        right_col.addWidget(view_btn)
-
         h.addWidget(chk)
-        h.addLayout(info_col, 1)
-        h.addLayout(right_col)
+        h.addWidget(t_lbl)
+        h.addWidget(badge_lbl)
+        h.addWidget(help_btn)
+        h.addStretch()
+        h.addWidget(count_lbl)
+        h.addSpacing(4)
+        h.addWidget(size_lbl)
+        h.addSpacing(4)
+        h.addWidget(view_btn)
 
         self._group_widgets[spec.key] = (chk, size_lbl, count_lbl, view_btn)
         return card
@@ -930,31 +1731,45 @@ class PCleanerWindow(QMainWindow):
         self.target_combo.setMinimumWidth(280)
         self.target_combo.currentIndexChanged.connect(self._on_target_changed)
 
-        self.folder_btn = QPushButton("Elegir carpeta...")
+        self.folder_btn = QPushButton("Carpeta...")
+        self.folder_btn.setObjectName("ghostBtn")
+        self.folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.folder_btn.clicked.connect(self._choose_folder)
 
-        self.skip_sys_check = QCheckBox("Omitir sistema (Windows/Program Files)")
+        self.skip_sys_check = QCheckBox("Omitir sistema")
         self.skip_sys_check.setChecked(True)
-        self.skip_sys_check.setToolTip(
-            "Mantiene el análisis rápido y seguro omitiendo Windows y Program Files."
+        self.skip_sys_check.setToolTip("Omite Windows y Program Files para escanear más rápido.")
+
+        skip_sys_help = HelpButton(
+            "Omitir carpetas del sistema",
+            (
+                "Al mantener esta opción activa, se omiten Windows y Program Files.\n\n"
+                "• El análisis es mucho más rápido.\n"
+                "• Te enfocas solo en carpetas que realmente puedes limpiar sin riesgo."
+            ),
+            badge_text="Recomendado",
+            badge_kind="safe",
+            tooltip="¿Qué hace 'Omitir sistema'?",
         )
 
-        self.scan_btn = QPushButton("Analizar Espacio")
+        self.scan_btn = QPushButton("Analizar")
         self.scan_btn.setObjectName("primary")
-        self.scan_btn.setMinimumWidth(140)
+        self.scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scan_btn.setMinimumWidth(115)
         self.scan_btn.clicked.connect(self._toggle_tree_scan)
 
         controls.addWidget(self.target_combo, 1)
         controls.addWidget(self.folder_btn)
         controls.addWidget(self.skip_sys_check)
+        controls.addWidget(skip_sys_help)
         controls.addWidget(self.scan_btn)
         scan_layout.addLayout(controls)
 
         status_row = QHBoxLayout()
-        self.disk_usage_label = QLabel("Selecciona un disco o carpeta (como AppData o tu usuario) para analizar.")
+        self.disk_usage_label = QLabel("Elige un disco o carpeta y pulsa Analizar.")
         self.disk_usage_label.setObjectName("muted")
         self.progress_bar = QProgressBar()
-        self.progress_bar.setMaximumWidth(230)
+        self.progress_bar.setMaximumWidth(210)
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
@@ -965,21 +1780,39 @@ class PCleanerWindow(QMainWindow):
 
         nav_row = QHBoxLayout()
         nav_row.setSpacing(8)
-        self.up_level_btn = QPushButton("Subir nivel")
+        self.up_level_btn = QPushButton("Subir")
+        self.up_level_btn.setObjectName("ghostBtn")
+        self.up_level_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.up_level_btn.setEnabled(False)
         self.up_level_btn.clicked.connect(self._navigate_up_treemap)
 
-        self.breadcrumb_label = QLabel("Ruta actual: —")
+        self.breadcrumb_label = QLabel("—")
         self.breadcrumb_label.setObjectName("muted")
 
         self.tree_filter_input = QLineEdit()
-        self.tree_filter_input.setMaximumWidth(280)
-        self.tree_filter_input.setPlaceholderText("Filtrar carpetas/archivos en la vista...")
+        self.tree_filter_input.setMaximumWidth(240)
+        self.tree_filter_input.setPlaceholderText("Filtrar...")
         self.tree_filter_input.textChanged.connect(self._refresh_tree_root_view)
+
+        treemap_help = HelpButton(
+            "Mapa de Espacio",
+            (
+                "Los bloques más grandes muestran qué ocupa más espacio en tu disco.\n\n"
+                "Colores:\n"
+                "• Verde: Temporales o cachés seguros.\n"
+                "• Azul / Ámbar: Carpetas o archivos que conviene revisar.\n"
+                "• Rojo: Archivos protegidos del sistema.\n\n"
+                "Consejo: Haz doble clic en una carpeta del mapa para entrar en ella."
+            ),
+            badge_text="Guía visual",
+            badge_kind="info",
+            tooltip="¿Cómo leer el mapa de espacio?",
+        )
 
         nav_row.addWidget(self.up_level_btn)
         nav_row.addWidget(self.breadcrumb_label, 1)
         nav_row.addWidget(self.tree_filter_input)
+        nav_row.addWidget(treemap_help)
         layout.addLayout(nav_row)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
@@ -987,12 +1820,14 @@ class PCleanerWindow(QMainWindow):
         self.tree = QTreeWidget()
         self.tree.setColumnCount(7)
         self.tree.setHeaderLabels(
-            ["Carpeta / Archivo", "Tamaño", "% Padre", "Archivos", "Subcarpetas", "Seguridad", "Categoría / Guía"]
+            ["Nombre", "Tamaño", "%", "Archivos", "Carpetas", "Seguridad", "Categoría"]
         )
         self.tree.setAlternatingRowColors(True)
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(1, Qt.SortOrder.DescendingOrder)
-        self.tree.setItemDelegateForColumn(2, PercentBarDelegate(self.tree))
+        self.tree.setItemDelegateForColumn(
+            2, PercentBarDelegate(self.tree, is_light_fn=lambda: self._theme == "light")
+        )
 
         t_hdr = self.tree.header()
         t_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
@@ -1002,8 +1837,8 @@ class PCleanerWindow(QMainWindow):
         t_hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         t_hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         t_hdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
-        self.tree.setColumnWidth(0, 290)
-        self.tree.setColumnWidth(2, 95)
+        self.tree.setColumnWidth(0, 310)
+        self.tree.setColumnWidth(2, 90)
 
         self.tree.itemExpanded.connect(self._on_tree_item_expanded)
         self.tree.itemSelectionChanged.connect(self._on_tree_selection_changed)
@@ -1021,39 +1856,41 @@ class PCleanerWindow(QMainWindow):
         detail_card = QFrame()
         detail_card.setObjectName("card")
         detail_layout = QHBoxLayout(detail_card)
-        detail_layout.setContentsMargins(12, 10, 12, 10)
-        detail_layout.setSpacing(10)
+        detail_layout.setContentsMargins(12, 8, 12, 8)
+        detail_layout.setSpacing(8)
 
-        info_col = QVBoxLayout()
-        info_col.setSpacing(2)
-        self.tree_detail_path = QLabel("Selecciona una carpeta o archivo para ver qué es y si es seguro eliminarlo.")
-        self.tree_detail_path.setWordWrap(True)
-        self.tree_detail_safety = QLabel(
-            "Las carpetas del sistema están protegidas; toda limpieza se envía a la Papelera de Reciclaje."
+        self.tree_detail_path = QLabel("Selecciona una carpeta o archivo.")
+        self.tree_detail_path.setObjectName("muted")
+
+        self.tree_detail_help_btn = HelpButton(
+            tooltip="Ver qué es este elemento y si es seguro borrarlo",
+            dynamic_provider=self._get_tree_selected_help,
         )
-        self.tree_detail_safety.setObjectName("muted")
-        self.tree_detail_safety.setWordWrap(True)
-        info_col.addWidget(self.tree_detail_path)
-        info_col.addWidget(self.tree_detail_safety)
+        self.tree_detail_help_btn.setEnabled(False)
 
-        self.tree_open_btn = QPushButton("Abrir en Explorador")
+        self.tree_open_btn = QPushButton("Abrir")
+        self.tree_open_btn.setObjectName("ghostBtn")
+        self.tree_open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tree_open_btn.setEnabled(False)
         self.tree_open_btn.clicked.connect(self._open_tree_selected)
 
-        self.tree_clean_cache_btn = QPushButton("Limpiar caché interna")
+        self.tree_clean_cache_btn = QPushButton("Limpiar caché")
         self.tree_clean_cache_btn.setObjectName("success")
+        self.tree_clean_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tree_clean_cache_btn.setEnabled(False)
         self.tree_clean_cache_btn.setToolTip(
-            "Envía el contenido interno de esta carpeta de caché a la Papelera sin borrar la carpeta raíz."
+            "Limpia el contenido interno de esta carpeta de caché sin borrar la carpeta raíz."
         )
         self.tree_clean_cache_btn.clicked.connect(self._clean_tree_folder_contents)
 
-        self.tree_trash_btn = QPushButton("Mover a la papelera")
+        self.tree_trash_btn = QPushButton("Papelera")
         self.tree_trash_btn.setObjectName("danger")
+        self.tree_trash_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tree_trash_btn.setEnabled(False)
         self.tree_trash_btn.clicked.connect(self._trash_tree_selected)
 
-        detail_layout.addLayout(info_col, 1)
+        detail_layout.addWidget(self.tree_detail_path, 1)
+        detail_layout.addWidget(self.tree_detail_help_btn)
         detail_layout.addWidget(self.tree_open_btn)
         detail_layout.addWidget(self.tree_clean_cache_btn)
         detail_layout.addWidget(self.tree_trash_btn)
@@ -1074,32 +1911,47 @@ class PCleanerWindow(QMainWindow):
         filter_row.setSpacing(8)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Buscar por nombre de archivo, extensión o ruta...")
+        self.search_input.setPlaceholderText("Buscar archivo...")
         self.search_input.textChanged.connect(self._apply_filters)
 
         self.min_size_combo = QComboBox()
-        self.min_size_combo.addItem("Mínimo: Todos", 0)
-        self.min_size_combo.addItem("Mínimo: 5 MB", 5 * 1024 * 1024)
-        self.min_size_combo.addItem("Mínimo: 25 MB", 25 * 1024 * 1024)
-        self.min_size_combo.addItem("Mínimo: 100 MB", 100 * 1024 * 1024)
-        self.min_size_combo.addItem("Mínimo: 500 MB", 500 * 1024 * 1024)
+        self.min_size_combo.addItem("Tamaño: Todos", 0)
+        self.min_size_combo.addItem("5 MB+", 5 * 1024 * 1024)
+        self.min_size_combo.addItem("25 MB+", 25 * 1024 * 1024)
+        self.min_size_combo.addItem("100 MB+", 100 * 1024 * 1024)
+        self.min_size_combo.addItem("500 MB+", 500 * 1024 * 1024)
         self.min_size_combo.setCurrentIndex(1)
         self.min_size_combo.currentIndexChanged.connect(self._apply_filters)
 
         self.safety_filter = QComboBox()
         self.safety_filter.addItem("Seguridad: Todos", "all")
-        self.safety_filter.addItem("Solo Seguros", SafetyLevel.SAFE.value)
-        self.safety_filter.addItem("Solo Precaución", SafetyLevel.CAUTION.value)
-        self.safety_filter.addItem("Solo Protegidos", SafetyLevel.PROTECTED.value)
+        self.safety_filter.addItem("Seguros", SafetyLevel.SAFE.value)
+        self.safety_filter.addItem("Precaución", SafetyLevel.CAUTION.value)
+        self.safety_filter.addItem("Protegidos", SafetyLevel.PROTECTED.value)
         self.safety_filter.currentIndexChanged.connect(self._apply_filters)
 
-        self.summary_label = QLabel("0 archivos mostrados")
+        self.summary_label = QLabel("0 archivos")
         self.summary_label.setObjectName("muted")
+
+        top_files_help = HelpButton(
+            "Archivos Grandes",
+            (
+                "Lista los archivos individuales más pesados encontrados al analizar un disco "
+                "en 'Mapa de Espacio'.\n\n"
+                "• Seguro: Temporales o archivos que puedes borrar sin riesgo.\n"
+                "• Precaución: Revisa antes de moverlo a la papelera.\n"
+                "• Protegido: Archivos críticos del sistema bloqueados por seguridad."
+            ),
+            badge_text="Guía",
+            badge_kind="info",
+            tooltip="¿De dónde salen estos archivos?",
+        )
 
         filter_row.addWidget(self.search_input, 1)
         filter_row.addWidget(self.min_size_combo)
         filter_row.addWidget(self.safety_filter)
         filter_row.addWidget(self.summary_label)
+        filter_row.addWidget(top_files_help)
         layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, 5)
@@ -1128,33 +1980,32 @@ class PCleanerWindow(QMainWindow):
         detail_card = QFrame()
         detail_card.setObjectName("card")
         detail_layout = QHBoxLayout(detail_card)
-        detail_layout.setContentsMargins(12, 10, 12, 10)
-        detail_layout.setSpacing(10)
+        detail_layout.setContentsMargins(12, 8, 12, 8)
+        detail_layout.setSpacing(8)
 
-        info_col = QVBoxLayout()
-        info_col.setSpacing(2)
-        self.detail_path_label = QLabel(
-            "Ejecuta un análisis en 'Mapa de Espacio' para listar los archivos individuales más pesados."
-        )
-        self.detail_path_label.setWordWrap(True)
-        self.detail_safety_label = QLabel(
-            "Los archivos del sistema y dependencias críticas están protegidos automáticamente."
-        )
-        self.detail_safety_label.setObjectName("muted")
-        self.detail_safety_label.setWordWrap(True)
-        info_col.addWidget(self.detail_path_label)
-        info_col.addWidget(self.detail_safety_label)
+        self.detail_path_label = QLabel("Analiza un disco en 'Mapa de Espacio' para ver archivos grandes.")
+        self.detail_path_label.setObjectName("muted")
 
-        self.open_loc_btn = QPushButton("Abrir ubicación")
+        self.detail_help_btn = HelpButton(
+            tooltip="Ver información del archivo seleccionado",
+            dynamic_provider=self._get_top_file_selected_help,
+        )
+        self.detail_help_btn.setEnabled(False)
+
+        self.open_loc_btn = QPushButton("Abrir")
+        self.open_loc_btn.setObjectName("ghostBtn")
+        self.open_loc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_loc_btn.setEnabled(False)
         self.open_loc_btn.clicked.connect(self._open_selected_location)
 
-        self.trash_btn = QPushButton("Mover a la papelera")
+        self.trash_btn = QPushButton("Papelera")
         self.trash_btn.setObjectName("danger")
+        self.trash_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.trash_btn.setEnabled(False)
         self.trash_btn.clicked.connect(self._trash_selected_file)
 
-        detail_layout.addLayout(info_col, 1)
+        detail_layout.addWidget(self.detail_path_label, 1)
+        detail_layout.addWidget(self.detail_help_btn)
         detail_layout.addWidget(self.open_loc_btn)
         detail_layout.addWidget(self.trash_btn)
         layout.addWidget(detail_card)
@@ -1162,34 +2013,44 @@ class PCleanerWindow(QMainWindow):
         return tab
 
     @staticmethod
-    def _make_stat_card(title: str, value: str, obj_name: str, subtitle: str) -> Tuple[QLabel, QFrame]:
-        card = QFrame()
-        card.setObjectName("card")
-        v = QVBoxLayout(card)
-        v.setContentsMargins(12, 8, 12, 8)
-        v.setSpacing(2)
-        t_lbl = QLabel(title)
-        t_lbl.setObjectName("muted")
-        v_lbl = QLabel(value)
-        v_lbl.setObjectName(obj_name)
-        s_lbl = QLabel(subtitle)
-        s_lbl.setObjectName("muted")
-        s_lbl.setWordWrap(True)
-        v.addWidget(t_lbl)
-        v.addWidget(v_lbl)
-        v.addWidget(s_lbl)
-        return v_lbl, card
+    def _make_stat_card(
+        title: str,
+        value: str,
+        obj_name: str,
+        *,
+        help_title: str,
+        help_body: str,
+        help_badge: Tuple[str, str] = ("Info", "info"),
+    ) -> Tuple[QLabel, QFrame]:
+        return make_stat_card(
+            title,
+            value,
+            obj_name,
+            help_title=help_title,
+            help_body=help_body,
+            help_badge=help_badge,
+        )
 
     # ------------------------------------------------------------------
     # Salud del Disco y Selección de Unidades
     # ------------------------------------------------------------------
-    def _load_targets(self) -> None:
+    def _load_targets(self, preserve_selection: bool = False) -> None:
+        prev_target = self.target_combo.currentData() if preserve_selection else None
+        custom_folders: List[Tuple[str, str]] = []
+        if preserve_selection:
+            existing_mounts = {d.mountpoint for d in self._disks}
+            for idx in range(self.target_combo.count()):
+                txt = self.target_combo.itemText(idx)
+                data = self.target_combo.itemData(idx)
+                if txt.startswith("Carpeta: ") and data not in existing_mounts:
+                    custom_folders.append((txt, data))
+
         self._disks = list_available_disks()
         self.target_combo.blockSignals(True)
         self.target_combo.clear()
         for disk in self._disks:
             label = (
-                f"Disco {disk.mountpoint}  —  "
+                f"{format_disk_display_name(disk)}  —  "
                 f"Libre: {format_size(disk.free_bytes)} / {format_size(disk.total_bytes)}"
             )
             self.target_combo.addItem(label, disk.mountpoint)
@@ -1204,35 +2065,104 @@ class PCleanerWindow(QMainWindow):
         if os.path.isdir(users_dir):
             self.target_combo.addItem(f"Todos los Usuarios ({users_dir})", users_dir)
 
+        for txt, data in custom_folders:
+            self.target_combo.addItem(txt, data)
+
+        if prev_target:
+            for idx in range(self.target_combo.count()):
+                if self.target_combo.itemData(idx) == prev_target:
+                    self.target_combo.setCurrentIndex(idx)
+                    break
+
         self.target_combo.blockSignals(False)
-        self._update_disk_health_banner()
-        self._on_target_changed()
+        self._populate_health_drive_combo(self._selected_disk_mount)
+        self._update_disk_health_banner(self._selected_disk_mount)
+        if not preserve_selection:
+            self._on_target_changed()
+
+    def _populate_health_drive_combo(self, preferred_mount: Optional[str] = None) -> None:
+        target_mount = preferred_mount or self._selected_disk_mount
+        self.health_drive_combo.blockSignals(True)
+        self.health_drive_combo.clear()
+        selected_idx = 0
+        for idx, disk in enumerate(self._disks):
+            self.health_drive_combo.addItem(format_disk_display_name(disk), disk.mountpoint)
+            if target_mount and disk.mountpoint == target_mount:
+                selected_idx = idx
+        if self._disks:
+            self.health_drive_combo.setCurrentIndex(selected_idx)
+            self._selected_disk_mount = self._disks[selected_idx].mountpoint
+        self.health_drive_combo.blockSignals(False)
+
+    def _refresh_disks_for_popup(self) -> None:
+        """Detecta unidades conectadas o desconectadas justo antes de abrir el selector."""
+        latest = list_available_disks()
+        if not latest:
+            return
+        old_sig = [(d.mountpoint, d.label, d.is_removable) for d in self._disks]
+        new_sig = [(d.mountpoint, d.label, d.is_removable) for d in latest]
+        if old_sig != new_sig:
+            self._load_targets(preserve_selection=True)
+        else:
+            self._disks = latest
+
+    def _on_health_drive_changed(self) -> None:
+        mount = self.health_drive_combo.currentData()
+        if not mount:
+            return
+        self._selected_disk_mount = mount
+        self._update_disk_health_banner(mount)
+
+        # Sincronizar el selector de Mapa de Espacio si no hay un análisis en curso
+        if not (self._tree_worker and self._tree_worker.isRunning()):
+            for idx in range(self.target_combo.count()):
+                if self.target_combo.itemData(idx) == mount:
+                    if self.target_combo.currentIndex() != idx:
+                        self.target_combo.blockSignals(True)
+                        self.target_combo.setCurrentIndex(idx)
+                        self.target_combo.blockSignals(False)
+                        self._sync_wiztree_disk_usage_label(mount)
+                    break
+
+    def _sync_wiztree_disk_usage_label(self, mount: str) -> None:
+        for disk in self._disks:
+            if disk.mountpoint == mount:
+                self.disk_usage_label.setText(
+                    f"{format_disk_display_name(disk)} — Usado: {format_size(disk.used_bytes)} "
+                    f"({disk.percent:.1f}%) · Libre: {format_size(disk.free_bytes)}"
+                )
+                self.progress_bar.setRange(0, 100)
+                self.progress_bar.setValue(int(disk.percent))
+                return
 
     def _update_disk_health_banner(self, preferred_mount: Optional[str] = None) -> None:
         self._disks = list_available_disks() or self._disks
         if not self._disks:
             return
+        want_mount = preferred_mount or self._selected_disk_mount
         disk = self._disks[0]
-        if preferred_mount:
+        if want_mount:
             for d in self._disks:
-                if d.mountpoint == preferred_mount:
+                if d.mountpoint == want_mount:
                     disk = d
                     break
 
+        self._selected_disk_mount = disk.mountpoint
+        if self.health_drive_combo.count() != len(self._disks) or self.health_drive_combo.currentData() != disk.mountpoint:
+            self._populate_health_drive_combo(disk.mountpoint)
+
         pct = disk.percent
-        self.health_drive_label.setText(f"Unidad {disk.mountpoint}")
         self.health_detail_label.setText(
-            f"Te quedan {format_size(disk.free_bytes)} libres de {format_size(disk.total_bytes)} "
-            f"({pct:.1f}% ocupado)"
+            f"{format_size(disk.free_bytes)} libres de {format_size(disk.total_bytes)} ({pct:.0f}% usado)"
         )
         self.health_progress.setValue(int(pct))
 
         if pct >= 90.0:
-            self.health_badge_label.setText("Espacio Crítico")
+            self.health_badge_label.setText("Crítico")
             self.health_badge_label.setObjectName("badgeDanger")
             chunk_color = "#EF4444"
         elif pct >= 78.0:
-            self.health_badge_label.setText("Espacio Moderado")
+            self.health_badge_label.setText("Moderado")
             self.health_badge_label.setObjectName("badgeCaution")
             chunk_color = "#F59E0B"
         else:
@@ -1253,12 +2183,7 @@ class PCleanerWindow(QMainWindow):
         for disk in self._disks:
             if disk.mountpoint == target:
                 self._update_disk_health_banner(disk.mountpoint)
-                self.disk_usage_label.setText(
-                    f"Unidad {disk.mountpoint} — Usado: {format_size(disk.used_bytes)} "
-                    f"({disk.percent:.1f}%) · Libre: {format_size(disk.free_bytes)}"
-                )
-                self.progress_bar.setRange(0, 100)
-                self.progress_bar.setValue(int(disk.percent))
+                self._sync_wiztree_disk_usage_label(disk.mountpoint)
                 return
         self.disk_usage_label.setText(f"Carpeta objetivo: {target}")
         self.progress_bar.setRange(0, 100)
@@ -1344,18 +2269,18 @@ class PCleanerWindow(QMainWindow):
         self._index_nodes(root_node)
 
         self.scan_btn.setEnabled(True)
-        self.scan_btn.setText("Analizar Espacio")
+        self.scan_btn.setText("Analizar")
         self.target_combo.setEnabled(True)
         self.folder_btn.setEnabled(True)
         self.skip_sys_check.setEnabled(True)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100 if not cancelled else 0)
 
-        status = "Análisis detenido" if cancelled else "Análisis completado"
-        extra = f" · {restricted} rutas sin permisos" if restricted > 0 else ""
+        status = "Detenido" if cancelled else "Listo"
+        extra = f" · {restricted} sin permisos" if restricted > 0 else ""
         self.disk_usage_label.setText(
             f"{status}: {format_size(root_node.total_size)} en {scanned:,} archivos "
-            f"({root_node.subdirs_count:,} carpetas) · Omitidas: {skipped}{extra}."
+            f"({root_node.subdirs_count:,} carpetas){extra}."
         )
 
         self._refresh_tree_root_view()
@@ -1363,6 +2288,10 @@ class PCleanerWindow(QMainWindow):
 
         self._all_results = top_files
         self._apply_filters()
+
+        self.hub_view.update_tool_badge("wiztree", format_size(root_node.total_size), "hubCatBadge")
+        if top_files:
+            self.hub_view.update_tool_badge("top_files", f"{len(top_files)} arch.", "hubCatBadge")
 
     def _index_nodes(self, root_node: FolderNode) -> None:
         self._node_by_path.clear()
@@ -1413,18 +2342,19 @@ class PCleanerWindow(QMainWindow):
     def _make_folder_tree_item(self, node: FolderNode, parent_total: int) -> NumericTreeWidgetItem:
         pct = (node.total_size / max(1, parent_total)) * 100.0
         safety = node.safety
-        badge_text, badge_color = SAFETY_BADGE[safety.level] if safety else ("Precaución", QColor("#FBBF24"))
-        guide = f"{safety.category}: {safety.reason}" if safety else "Carpeta"
+        badge_text, badge_color = self._safety_badge(safety.level if safety else SafetyLevel.CAUTION)
+        category = safety.category if safety else "Carpeta"
+        guide = f"{category}: {safety.reason}" if safety else "Carpeta"
 
         item = NumericTreeWidgetItem(
             [
-                f"[Carpeta] {node.name}",
+                node.name,
                 format_size(node.total_size),
                 f"{pct:.1f}%",
                 f"{node.total_files_count:,}",
                 f"{node.subdirs_count:,}",
                 badge_text,
-                guide,
+                category,
             ]
         )
         item.setData(0, _ROLE_PAYLOAD, node)
@@ -1441,6 +2371,9 @@ class PCleanerWindow(QMainWindow):
 
         bold = QFont()
         bold.setBold(True)
+        item.setFont(0, bold)
+        folder_color = QColor("#0F172A") if self._theme == "light" else QColor("#F8FAFC")
+        item.setForeground(0, folder_color)
         item.setForeground(5, badge_color)
         item.setFont(5, bold)
         item.setToolTip(0, node.path)
@@ -1452,8 +2385,9 @@ class PCleanerWindow(QMainWindow):
 
     def _make_file_tree_item(self, file_item: ScannedFile, parent_total: int) -> NumericTreeWidgetItem:
         pct = (file_item.size_bytes / max(1, parent_total)) * 100.0
-        badge_text, badge_color = SAFETY_BADGE[file_item.safety.level]
-        guide = f"{file_item.safety.category}: {file_item.safety.reason}"
+        badge_text, badge_color = self._safety_badge(file_item.safety.level)
+        category = file_item.safety.category
+        guide = f"{category}: {file_item.safety.reason}"
 
         item = NumericTreeWidgetItem(
             [
@@ -1463,7 +2397,7 @@ class PCleanerWindow(QMainWindow):
                 "1",
                 "0",
                 badge_text,
-                guide,
+                category,
             ]
         )
         item.setData(0, _ROLE_PAYLOAD, file_item)
@@ -1480,6 +2414,8 @@ class PCleanerWindow(QMainWindow):
 
         bold = QFont()
         bold.setBold(True)
+        file_color = QColor("#334155") if self._theme == "light" else QColor("#CBD5E1")
+        item.setForeground(0, file_color)
         item.setForeground(5, badge_color)
         item.setFont(5, bold)
         item.setToolTip(0, file_item.path)
@@ -1506,7 +2442,7 @@ class PCleanerWindow(QMainWindow):
         self._active_treemap_folder = folder
         self.treemap.set_folder(folder)
         if folder:
-            self.breadcrumb_label.setText(f"Mapa visual: {folder.path} ({format_size(folder.total_size)})")
+            self.breadcrumb_label.setText(f"{folder.path}  ({format_size(folder.total_size)})")
             can_up = bool(
                 folder.parent_path
                 and self._root_node
@@ -1515,7 +2451,7 @@ class PCleanerWindow(QMainWindow):
             )
             self.up_level_btn.setEnabled(can_up)
         else:
-            self.breadcrumb_label.setText("Ruta actual: —")
+            self.breadcrumb_label.setText("—")
             self.up_level_btn.setEnabled(False)
 
     def _navigate_up_treemap(self) -> None:
@@ -1556,42 +2492,83 @@ class PCleanerWindow(QMainWindow):
             self._update_tree_detail(payload)
 
     def _reset_tree_detail(self) -> None:
-        self.tree_detail_path.setText(
-            "Selecciona una carpeta o archivo para ver qué es y si es seguro eliminarlo."
-        )
-        self.tree_detail_safety.setText(
-            "Las carpetas del sistema están protegidas; toda limpieza se envía a la Papelera de Reciclaje."
-        )
+        self._selected_tree_payload = None
+        self.tree_detail_path.setText("Selecciona una carpeta o archivo.")
+        self.tree_detail_help_btn.setEnabled(False)
         self.tree_open_btn.setEnabled(False)
         self.tree_clean_cache_btn.setEnabled(False)
         self.tree_trash_btn.setEnabled(False)
 
     def _update_tree_detail(self, payload: object) -> None:
         if isinstance(payload, FolderNode):
+            self._selected_tree_payload = payload
             safety = payload.safety
             badge = SAFETY_BADGE[safety.level][0] if safety else "Precaución"
-            reason = safety.reason if safety else ""
             can_del = bool(safety and safety.can_delete and safety.level != SafetyLevel.PROTECTED)
             is_safe_folder = bool(safety and safety.level == SafetyLevel.SAFE and safety.can_delete)
 
             self.tree_detail_path.setText(
-                f"Carpeta: {payload.path}  ({format_size(payload.total_size)} · {payload.total_files_count:,} archivos)"
+                f"[{badge}] {payload.path}  ({format_size(payload.total_size)} · {payload.total_files_count:,} archivos)"
             )
-            self.tree_detail_safety.setText(f"[{badge}] {reason}")
+            self.tree_detail_help_btn.setEnabled(True)
             self.tree_open_btn.setEnabled(True)
             self.tree_clean_cache_btn.setEnabled(is_safe_folder)
             self.tree_trash_btn.setEnabled(can_del)
         elif isinstance(payload, ScannedFile):
+            self._selected_tree_payload = payload
             badge = SAFETY_BADGE[payload.safety.level][0]
-            self.tree_detail_path.setText(f"Archivo: {payload.path}  ({format_size(payload.size_bytes)})")
-            self.tree_detail_safety.setText(f"[{badge}] {payload.safety.reason}")
+            self.tree_detail_path.setText(f"[{badge}] {payload.path}  ({format_size(payload.size_bytes)})")
+            self.tree_detail_help_btn.setEnabled(True)
             self.tree_open_btn.setEnabled(True)
             self.tree_clean_cache_btn.setEnabled(False)
             self.tree_trash_btn.setEnabled(payload.safety.can_delete)
         else:
             self._reset_tree_detail()
 
+    def _get_tree_selected_help(self):
+        payload = self._get_tree_selected_payload()
+        if isinstance(payload, FolderNode):
+            safety = payload.safety
+            level = safety.level if safety else SafetyLevel.CAUTION
+            badge = SAFETY_BADGE[level][0]
+            category = safety.category if safety else "Carpeta"
+            reason = safety.reason if safety else "Carpeta de usuario."
+            body = (
+                f"Categoría: {category}\n"
+                f"Tamaño: {format_size(payload.total_size)} ({payload.total_files_count:,} archivos)\n\n"
+                f"{reason}"
+            )
+            return (
+                payload.name,
+                body,
+                badge,
+                _safety_badge_kind(level),
+                payload.path,
+                "Abrir carpeta",
+                lambda p=payload.path: self._reveal_path_with_feedback(p),
+            )
+        if isinstance(payload, ScannedFile):
+            level = payload.safety.level
+            badge = SAFETY_BADGE[level][0]
+            body = (
+                f"Categoría: {payload.safety.category}\n"
+                f"Tamaño: {format_size(payload.size_bytes)}\n\n"
+                f"{payload.safety.reason}"
+            )
+            return (
+                payload.name,
+                body,
+                badge,
+                _safety_badge_kind(level),
+                payload.path,
+                "Abrir ubicación",
+                lambda p=payload.path: self._reveal_path_with_feedback(p),
+            )
+        return None
+
     def _get_tree_selected_payload(self) -> object:
+        if self._selected_tree_payload is not None:
+            return self._selected_tree_payload
         selected = self.tree.selectedItems()
         if selected:
             return selected[0].data(0, _ROLE_PAYLOAD)
@@ -1725,22 +2702,41 @@ class PCleanerWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Lógica de Limpieza Rápida (Tarjetas + Tabla Detallada sincronizadas)
     # ------------------------------------------------------------------
+    def _set_details_mode(self, show_details: bool) -> None:
+        self.details_container.setVisible(show_details)
+        self.cards_container.setVisible(not show_details)
+        self.toggle_details_btn.setText("Volver a categorías" if show_details else "Ver detalles")
+        if not show_details:
+            self.groups_title_label.setText("Categorías")
+        elif self._active_group_filter:
+            group_title = next(
+                (s.title for s in _FRIENDLY_GROUPS if s.key == self._active_group_filter),
+                "Detalles",
+            )
+            self.groups_title_label.setText(f"Detalles · {group_title}")
+        else:
+            self.groups_title_label.setText("Detalles")
+
     def _toggle_details_panel(self) -> None:
-        visible = not self.details_container.isVisible()
-        self.details_container.setVisible(visible)
-        self.toggle_details_btn.setText("Ocultar lista detallada" if visible else "Ver lista detallada")
+        show_details = not self.details_container.isVisible()
+        if not show_details:
+            self._active_group_filter = None
+            self.clear_group_filter_btn.setVisible(False)
+        self._set_details_mode(show_details)
+        if show_details:
+            self._apply_smart_filters()
 
     def _show_group_in_detail_table(self, group_key: str) -> None:
         self._active_group_filter = group_key
         self.clear_group_filter_btn.setVisible(True)
-        if not self.details_container.isVisible():
-            self.details_container.setVisible(True)
-            self.toggle_details_btn.setText("Ocultar lista detallada")
+        self._set_details_mode(True)
         self._apply_smart_filters()
 
     def _clear_group_filter(self) -> None:
         self._active_group_filter = None
         self.clear_group_filter_btn.setVisible(False)
+        if self.details_container.isVisible():
+            self.groups_title_label.setText("Detalles")
         self._apply_smart_filters()
 
     def _on_group_checkbox_clicked(self, group_key: str, checked: bool) -> None:
@@ -1774,11 +2770,10 @@ class PCleanerWindow(QMainWindow):
         self.smart_clean_btn.setEnabled(False)
         self._refresh_group_cards()
 
-        self.smart_scan_btn.setText("Detener análisis")
-        self.hero_title_label.setText("Analizando tu PC en busca de archivos temporales y cachés...")
-        self.smart_status_label.setText(
-            "Revisando Windows, ProgramData, Discos, Juegos, Navegadores, AppData y Perfiles..."
-        )
+        self.smart_scan_btn.setText("Detener")
+        self.hero_title_label.setText("Analizando tu PC...")
+        self.hero_subtitle_label.setText("Buscando temporales y cachés en el equipo.")
+        self.smart_status_label.setText("Analizando...")
 
         self._smart_scan_worker = SmartCleanScanWorker(min_appdata_folder_bytes=30 * 1024 * 1024)
         self._smart_scan_worker.progress.connect(self.smart_status_label.setText)
@@ -1793,21 +2788,21 @@ class PCleanerWindow(QMainWindow):
             if t.safety.level == SafetyLevel.SAFE and t.safety.can_delete
         }
         self.smart_scan_btn.setEnabled(True)
-        self.smart_scan_btn.setText("Volver a Analizar")
+        self.smart_scan_btn.setText("Reanalizar")
 
         users = sorted({t.user_profile for t in targets})
         cats = sorted({t.category for t in targets})
 
         self.smart_user_filter.blockSignals(True)
         self.smart_user_filter.clear()
-        self.smart_user_filter.addItem("Usuario: Todos", "all")
+        self.smart_user_filter.addItem("Todos los usuarios", "all")
         for u in users:
-            self.smart_user_filter.addItem(f"Usuario: {u}", u)
+            self.smart_user_filter.addItem(u, u)
         self.smart_user_filter.blockSignals(False)
 
         self.smart_cat_filter.blockSignals(True)
         self.smart_cat_filter.clear()
-        self.smart_cat_filter.addItem("Categoría: Todas", "all")
+        self.smart_cat_filter.addItem("Todas las categorías", "all")
         for c in cats:
             self.smart_cat_filter.addItem(c, c)
         self.smart_cat_filter.blockSignals(False)
@@ -1821,10 +2816,8 @@ class PCleanerWindow(QMainWindow):
         self.smart_unselect_btn.setEnabled(has_items)
         self._update_smart_clean_button()
 
-        prefix = "Análisis detenido" if cancelled else "Análisis completado"
-        self.smart_status_label.setText(
-            f"{prefix}: {len(targets)} ubicaciones de temporales, cachés y AppData encontradas."
-        )
+        prefix = "Detenido" if cancelled else "Listo"
+        self.smart_status_label.setText(f"{prefix}: {len(targets)} ubicaciones encontradas.")
 
     def _update_smart_stats(self) -> None:
         safe_bytes = sum(t.size_bytes for t in self._smart_targets if t.safety.level == SafetyLevel.SAFE)
@@ -1835,22 +2828,24 @@ class PCleanerWindow(QMainWindow):
         self.smart_total_val.setText(format_size(total_bytes))
 
         if safe_bytes > 0:
-            self.hero_title_label.setText(
-                f"Puedes liberar {format_size(safe_bytes)} de forma 100% segura"
-            )
-            self.hero_subtitle_label.setText(
-                f"Además hay {format_size(caution_bytes)} opcionales en Descargas, AppData y proyectos por si deseas revisarlos."
-            )
+            self.hero_title_label.setText(f"{format_size(safe_bytes)} seguros para liberar")
+            if caution_bytes > 0:
+                self.hero_subtitle_label.setText(f"+ {format_size(caution_bytes)} opcionales por revisar.")
+            else:
+                self.hero_subtitle_label.setText("Todo se envía a la Papelera de Reciclaje.")
         elif total_bytes > 0:
-            self.hero_title_label.setText(
-                f"Se encontraron {format_size(total_bytes)} en carpetas opcionales para revisar"
-            )
-            self.hero_subtitle_label.setText(
-                "No se detectó basura temporal crítica; revisa las categorías opcionales si necesitas más espacio."
-            )
+            self.hero_title_label.setText(f"{format_size(total_bytes)} opcionales por revisar")
+            self.hero_subtitle_label.setText("No hay basura temporal crítica pendiente.")
         else:
-            self.hero_title_label.setText("Tu PC está limpio: no se encontraron archivos temporales relevantes")
-            self.hero_subtitle_label.setText("Puedes usar el Mapa de Espacio en la barra lateral para explorar carpetas.")
+            self.hero_title_label.setText("Tu PC está limpio")
+            self.hero_subtitle_label.setText("Sin temporales relevantes pendientes.")
+
+        if safe_bytes > 0:
+            self.hub_view.update_tool_badge("cleaner", f"{format_size(safe_bytes)} seguros", "badgeSafe")
+        elif total_bytes > 0:
+            self.hub_view.update_tool_badge("cleaner", f"{format_size(total_bytes)} opcional", "badgeCaution")
+        else:
+            self.hub_view.update_tool_badge("cleaner", "Limpio", "badgeSafe")
 
     def _refresh_group_cards(self) -> None:
         grouped: Dict[str, List[CleanTarget]] = {spec.key: [] for spec in _FRIENDLY_GROUPS}
@@ -1865,7 +2860,12 @@ class PCleanerWindow(QMainWindow):
             total_sz = sum(t.size_bytes for t in items)
 
             size_lbl.setText(format_size(total_sz))
-            count_lbl.setText(f"{len(items)} ubicaciones" if items else "Sin elementos")
+            if not items:
+                count_lbl.setText("—")
+            elif len(items) == 1:
+                count_lbl.setText("1 ruta")
+            else:
+                count_lbl.setText(f"{len(items)} rutas")
             view_btn.setEnabled(len(items) > 0)
 
             chk.blockSignals(True)
@@ -1908,6 +2908,8 @@ class PCleanerWindow(QMainWindow):
     def _populate_smart_table(self, targets: List[CleanTarget]) -> None:
         self.smart_table.blockSignals(True)
         self.smart_table.setSortingEnabled(False)
+        self.smart_table.clearContents()
+        self.smart_table.setRowCount(0)
         self.smart_table.setRowCount(len(targets))
 
         bold = QFont()
@@ -1916,6 +2918,7 @@ class PCleanerWindow(QMainWindow):
         for row, t in enumerate(targets):
             title_item = QTableWidgetItem(t.title)
             title_item.setData(_ROLE_PAYLOAD, t.id)
+            title_item.setToolTip(t.path)
             if t.safety.can_delete and t.safety.level != SafetyLevel.PROTECTED:
                 title_item.setFlags(title_item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 title_item.setCheckState(
@@ -1929,13 +2932,13 @@ class PCleanerWindow(QMainWindow):
             size_item = SizeTableItem(t.size_bytes)
             files_item = SizeTableItem(t.file_count, f"{t.file_count:,}")
 
-            badge_text, badge_color = SAFETY_BADGE[t.safety.level]
+            badge_text, badge_color = self._safety_badge(t.safety.level)
             safety_item = QTableWidgetItem(badge_text)
             safety_item.setForeground(badge_color)
             safety_item.setFont(bold)
 
-            guide_item = QTableWidgetItem(f"{t.what_is_it} — {t.recommendation}")
-            guide_item.setToolTip(f"Ruta: {t.path}\n\n{t.what_is_it}\n{t.recommendation}")
+            info_placeholder = QTableWidgetItem("")
+            info_placeholder.setFlags(info_placeholder.flags() & ~Qt.ItemFlag.ItemIsSelectable)
 
             self.smart_table.setItem(row, 0, title_item)
             self.smart_table.setItem(row, 1, user_item)
@@ -1943,11 +2946,50 @@ class PCleanerWindow(QMainWindow):
             self.smart_table.setItem(row, 3, size_item)
             self.smart_table.setItem(row, 4, files_item)
             self.smart_table.setItem(row, 5, safety_item)
-            self.smart_table.setItem(row, 6, guide_item)
+            self.smart_table.setItem(row, 6, info_placeholder)
+
+            # Botón '?' compacto por fila para ver explicación bajo demanda
+            cell_box = QWidget()
+            cell_box.setObjectName("transparentHost")
+            cell_l = QHBoxLayout(cell_box)
+            cell_l.setContentsMargins(0, 0, 0, 0)
+            cell_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            row_help_btn = QPushButton("?")
+            row_help_btn.setObjectName("helpBtn")
+            row_help_btn.setFixedSize(21, 21)
+            row_help_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            row_help_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            row_help_btn.setToolTip(f"¿Qué es '{t.title}'?")
+            row_help_btn.clicked.connect(
+                lambda _c, target_id=t.id, anchor=row_help_btn: self._show_smart_target_help(target_id, anchor)
+            )
+            cell_l.addWidget(row_help_btn)
+            self.smart_table.setCellWidget(row, 6, cell_box)
 
         self.smart_table.setSortingEnabled(True)
         self.smart_table.blockSignals(False)
         self._update_smart_clean_button()
+
+    def _show_smart_target_help(self, target_id: str, anchor: QWidget) -> None:
+        target = self._find_smart_target_by_id(target_id)
+        if not target:
+            return
+        badge = SAFETY_BADGE[target.safety.level][0]
+        body = (
+            f"Qué es:\n{target.what_is_it}\n\n"
+            f"Recomendación:\n{target.recommendation}\n\n"
+            f"Tamaño: {format_size(target.size_bytes)} · {target.file_count:,} archivos"
+        )
+        show_help_popover(
+            anchor,
+            target.title,
+            body,
+            badge_text=badge,
+            badge_kind=_safety_badge_kind(target.safety.level),
+            path_text=target.path,
+            action_label="Abrir carpeta",
+            action_callback=lambda p=target.path: self._reveal_path_with_feedback(p),
+        )
 
     def _sync_table_checks_from_set(self) -> None:
         self.smart_table.blockSignals(True)
@@ -1976,11 +3018,11 @@ class PCleanerWindow(QMainWindow):
         if checked:
             self.smart_clean_btn.setEnabled(True)
             self.smart_clean_btn.setText(
-                f"Liberar {format_size(total_checked_bytes)} Ahora ({len(checked)})"
+                f"Liberar {format_size(total_checked_bytes)} ({len(checked)})"
             )
         else:
             self.smart_clean_btn.setEnabled(False)
-            self.smart_clean_btn.setText("Liberar Seleccionados")
+            self.smart_clean_btn.setText("Limpiar")
 
     def _on_smart_item_changed(self, item: QTableWidgetItem) -> None:
         if item.column() != 0:
@@ -2011,30 +3053,49 @@ class PCleanerWindow(QMainWindow):
         self._refresh_group_cards()
         self._update_smart_clean_button()
 
-    def _on_smart_selection_changed(self) -> None:
+    def _get_smart_selected_target(self) -> Optional[CleanTarget]:
         selected = self.smart_table.selectedItems()
         if not selected:
-            self.smart_open_btn.setEnabled(False)
-            return
-        row = selected[0].row()
-        item = self.smart_table.item(row, 0)
-        target = self._find_smart_target_by_id(item.data(_ROLE_PAYLOAD)) if item else None
+            return None
+        item = self.smart_table.item(selected[0].row(), 0)
+        return self._find_smart_target_by_id(item.data(_ROLE_PAYLOAD)) if item else None
+
+    def _get_smart_selected_help(self):
+        target = self._get_smart_selected_target()
         if not target:
+            return None
+        badge = SAFETY_BADGE[target.safety.level][0]
+        body = (
+            f"Qué es:\n{target.what_is_it}\n\n"
+            f"Recomendación:\n{target.recommendation}\n\n"
+            f"Tamaño: {format_size(target.size_bytes)} · {target.file_count:,} archivos"
+        )
+        return (
+            target.title,
+            body,
+            badge,
+            _safety_badge_kind(target.safety.level),
+            target.path,
+            "Abrir carpeta",
+            lambda p=target.path: self._reveal_path_with_feedback(p),
+        )
+
+    def _on_smart_selection_changed(self) -> None:
+        target = self._get_smart_selected_target()
+        if not target:
+            self.smart_detail_title.setText("Selecciona una fila o pulsa '?' para ver detalles.")
+            self.smart_detail_help_btn.setEnabled(False)
             self.smart_open_btn.setEnabled(False)
             return
         badge = SAFETY_BADGE[target.safety.level][0]
         self.smart_detail_title.setText(
-            f"[{badge}] {target.title}  —  {target.path}  ({format_size(target.size_bytes)})"
+            f"[{badge}] {target.path}  ({format_size(target.size_bytes)})"
         )
-        self.smart_detail_desc.setText(f"¿Qué es?: {target.what_is_it}  |  Recomendación: {target.recommendation}")
+        self.smart_detail_help_btn.setEnabled(True)
         self.smart_open_btn.setEnabled(True)
 
     def _open_smart_selected(self) -> None:
-        selected = self.smart_table.selectedItems()
-        if not selected:
-            return
-        item = self.smart_table.item(selected[0].row(), 0)
-        target = self._find_smart_target_by_id(item.data(_ROLE_PAYLOAD)) if item else None
+        target = self._get_smart_selected_target()
         if target:
             self._reveal_path_with_feedback(target.path)
 
@@ -2110,7 +3171,7 @@ class PCleanerWindow(QMainWindow):
     def _refresh_recycle_bin_button(self) -> None:
         size_b, count = get_recycle_bin_info()
         # Este botón vive en la barra lateral, donde los emojis sí están permitidos
-        self.smart_empty_bin_btn.setText(f"🗑️  Vaciar Papelera ({format_size(size_b)})")
+        self.smart_empty_bin_btn.setText(f"🗑️  Vaciar ({format_size(size_b)})")
         self.smart_empty_bin_btn.setEnabled(count > 0 or size_b > 0)
 
     def _empty_recycle_bin(self) -> None:
@@ -2181,7 +3242,7 @@ class PCleanerWindow(QMainWindow):
 
             size_item = SizeTableItem(entry.size_bytes)
 
-            badge_text, badge_color = SAFETY_BADGE[entry.safety.level]
+            badge_text, badge_color = self._safety_badge(entry.safety.level)
             safety_item = QTableWidgetItem(badge_text)
             safety_item.setForeground(badge_color)
             safety_item.setFont(bold_font)
@@ -2215,12 +3276,35 @@ class PCleanerWindow(QMainWindow):
         return None
 
     def _reset_detail_panel(self) -> None:
-        self.detail_path_label.setText("Selecciona un archivo de la lista para ver detalles.")
-        self.detail_safety_label.setText(
-            "Los archivos del sistema y dependencias críticas están protegidos automáticamente."
+        msg = (
+            "Selecciona un archivo de la lista."
+            if self._all_results
+            else "Analiza un disco en 'Mapa de Espacio' para ver archivos grandes."
         )
+        self.detail_path_label.setText(msg)
+        self.detail_help_btn.setEnabled(False)
         self.open_loc_btn.setEnabled(False)
         self.trash_btn.setEnabled(False)
+
+    def _get_top_file_selected_help(self):
+        entry = self._get_selected_entry()
+        if not entry:
+            return None
+        badge = SAFETY_BADGE[entry.safety.level][0]
+        body = (
+            f"Categoría: {entry.safety.category}\n"
+            f"Tamaño: {format_size(entry.size_bytes)}\n\n"
+            f"{entry.safety.reason}"
+        )
+        return (
+            entry.name,
+            body,
+            badge,
+            _safety_badge_kind(entry.safety.level),
+            entry.path,
+            "Abrir ubicación",
+            lambda p=entry.path: self._reveal_path_with_feedback(p),
+        )
 
     def _on_selection_changed(self) -> None:
         entry = self._get_selected_entry()
@@ -2229,8 +3313,8 @@ class PCleanerWindow(QMainWindow):
             return
 
         badge_text, _ = SAFETY_BADGE[entry.safety.level]
-        self.detail_path_label.setText(f"{entry.path}  ({format_size(entry.size_bytes)})")
-        self.detail_safety_label.setText(f"[{badge_text}] {entry.safety.reason}")
+        self.detail_path_label.setText(f"[{badge_text}] {entry.path}  ({format_size(entry.size_bytes)})")
+        self.detail_help_btn.setEnabled(True)
         self.open_loc_btn.setEnabled(True)
         self.trash_btn.setEnabled(entry.safety.can_delete)
 
@@ -2311,4 +3395,9 @@ class PCleanerWindow(QMainWindow):
                 worker.wait(2000)
         if self._smart_exec_worker and self._smart_exec_worker.isRunning():
             self._smart_exec_worker.wait(3000)
+        self.security_view.stop_workers()
+        self.privacy_view.stop_workers()
+        self.network_view.stop_workers()
+        self.recovery_view.stop_workers()
+        self.disk_health_view.stop_workers()
         super().closeEvent(event)
