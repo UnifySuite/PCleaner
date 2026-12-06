@@ -1,6 +1,6 @@
 # PCleaner v1.0.0
 
-Aplicación de escritorio para **MediaHub** orientada a analizar el uso de espacio en disco (estilo WizTree) y limpiar archivos temporales, cachés y basura en todo el PC de forma segura y no invasiva.
+Aplicación de escritorio para **UnifySuite** orientada a analizar el uso de espacio en disco (estilo WizTree) y limpiar archivos temporales, cachés y basura en todo el PC de forma segura y no invasiva.
 
 ## Características principales
 

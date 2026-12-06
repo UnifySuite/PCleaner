@@ -7,7 +7,7 @@ from core.updater import schedule_update_check
 
 def main() -> None:
     smoke_test = "--smoke-test" in sys.argv[1:]
-    lang = os.environ.get("MEDIAHUB_APP_LANG", "es")
+    lang = os.environ.get("UNIFYSUITE_APP_LANG", "es")
     for arg in sys.argv[1:]:
         if arg.startswith("--lang="):
             lang = arg.split("=", 1)[1].strip() or "es"

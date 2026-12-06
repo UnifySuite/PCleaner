@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Auto-actualizador standalone para PCleaner (MediaHub Ecosystem).
+Auto-actualizador standalone para PCleaner (UnifySuite Ecosystem).
 Verifica releases en GitHub sin dependencias externas (solo stdlib + PyQt6)
 y sin consumir cuota de la API REST salvo que exista una versión más nueva.
 """
@@ -35,10 +35,10 @@ from PyQt6.QtWidgets import (
 
 APP_NAME = 'PCleaner'
 APP_ID = 'pcleaner'
-GITHUB_REPO = 'Media-Hub-Site/PCleaner'
+GITHUB_REPO = 'UnifySuite/PCleaner'
 DEFAULT_VERSION = '1.0.1'
-FALLBACK_SETUP_ASSET = 'MediaHub-PCleaner-Setup.exe'
-FALLBACK_ZIP_ASSET = 'MediaHub-PCleaner.zip'
+FALLBACK_SETUP_ASSET = 'UnifySuite-PCleaner-Setup.exe'
+FALLBACK_ZIP_ASSET = 'UnifySuite-PCleaner.zip'
 EXCLUDED_ASSETS = ()
 
 API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -61,7 +61,7 @@ def _build_ssl_context() -> ssl.SSLContext:
 
 def _request_headers() -> Dict[str, str]:
     headers = {
-        "User-Agent": f"MediaHub-{APP_ID}-Updater",
+        "User-Agent": f"UnifySuite-{APP_ID}-Updater",
         "Accept": "application/vnd.github+json",
     }
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -90,11 +90,11 @@ def _get_candidate_dirs() -> list[str]:
 
 def _get_hub_apps_dir() -> str:
     home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
-    return os.path.normcase(os.path.abspath(os.path.join(home, ".mediahub", "apps")))
+    return os.path.normcase(os.path.abspath(os.path.join(home, ".unifysuite", "apps")))
 
 
 def is_portable_launcher_install() -> bool:
-    """Devuelve True si el ejecutable corre dentro de ~/.mediahub/apps/ (gestionado por Launcher)."""
+    """Devuelve True si el ejecutable corre dentro de ~/.unifysuite/apps/ (gestionado por Launcher)."""
     if not getattr(sys, "frozen", False):
         return False
     try:
@@ -122,7 +122,7 @@ def get_current_version() -> str:
     if is_portable_launcher_install():
         try:
             home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
-            iv_file = os.path.join(home, ".mediahub", "installed_versions.json")
+            iv_file = os.path.join(home, ".unifysuite", "installed_versions.json")
             if os.path.isfile(iv_file):
                 with open(iv_file, "r", encoding="utf-8") as fh:
                     versions = json.load(fh)
@@ -313,7 +313,7 @@ class DownloadThread(QThread):
         try:
             req = urllib.request.Request(
                 self.download_url,
-                headers={"User-Agent": f"MediaHub-{APP_ID}-Updater"},
+                headers={"User-Agent": f"UnifySuite-{APP_ID}-Updater"},
             )
             with urllib.request.urlopen(req, timeout=30, context=_build_ssl_context()) as resp:
                 total_size = int(resp.headers.get("Content-Length") or 0)
@@ -354,7 +354,7 @@ class DownloadThread(QThread):
 
 
 class CheckUpdateThread(QThread):
-    """Hilo en segundo plano compatible con la interfaz de MediaHub Launcher."""
+    """Hilo en segundo plano compatible con la interfaz de UnifySuite Launcher."""
     update_available = pyqtSignal(str, str, str, float)
     update_info_ready = pyqtSignal(dict)
 
@@ -380,12 +380,12 @@ class CheckUpdateThread(QThread):
 
 
 def _launch_portable_zip_updater(zip_path: str, target_version: str) -> None:
-    """Aplica actualización .zip en caliente para instalaciones portables dentro de ~/.mediahub/apps."""
+    """Aplica actualización .zip en caliente para instalaciones portables dentro de ~/.unifysuite/apps."""
     app_dir = os.path.dirname(os.path.abspath(sys.executable))
     exe_path = os.path.abspath(sys.executable)
     pid = os.getpid()
     home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
-    installed_json = os.path.join(home, ".mediahub", "installed_versions.json")
+    installed_json = os.path.join(home, ".unifysuite", "installed_versions.json")
 
     script_path = os.path.join(
         tempfile.gettempdir(), f"mh_update_{APP_ID}_{pid}.ps1"
@@ -696,12 +696,12 @@ class UpdateDialog(QDialog):
 def schedule_update_check(parent=None, delay_ms: int = 1500, force: bool = False) -> None:
     """
     Programa una comprobación no bloqueante de actualizaciones al iniciar la app.
-    Se omite automáticamente si la app fue abierta desde MediaHub Launcher.
+    Se omite automáticamente si la app fue abierta desde UnifySuite Launcher.
     """
     if not force:
-        if os.environ.get("MEDIAHUB_LAUNCHED_BY_HUB") == "1":
+        if os.environ.get("UNIFYSUITE_LAUNCHED_BY_HUB") == "1":
             return
-        if os.environ.get("MEDIAHUB_DISABLE_UPDATER") == "1":
+        if os.environ.get("UNIFYSUITE_DISABLE_UPDATER") == "1":
             return
 
     def _start():

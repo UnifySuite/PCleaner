@@ -1107,7 +1107,7 @@ class PCleanerWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(980, 640)
 
-        saved_theme = str(QSettings("MediaHub", "PCleaner").value("theme", "dark"))
+        saved_theme = str(QSettings("UnifySuite", "PCleaner").value("theme", "dark"))
         self._theme: str = "light" if saved_theme == "light" else "dark"
 
         self._disks: List[DiskInfo] = []
@@ -1400,7 +1400,7 @@ class PCleanerWindow(QMainWindow):
             self._populate_table(self._filtered_results)
 
         if persist:
-            QSettings("MediaHub", "PCleaner").setValue("theme", self._theme)
+            QSettings("UnifySuite", "PCleaner").setValue("theme", self._theme)
 
     # ------------------------------------------------------------------
     # Vista 0: Limpieza Rápida (Hero 1-Clic + Tarjetas Amigables + Detalle)

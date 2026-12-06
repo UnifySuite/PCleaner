@@ -1,8 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Firma digital de binarios e instaladores para el ecosistema Media Hub.
-    Soporta certificados PFX persistentes (vía secretos MEDIAHUB_CERT_BASE64 / MEDIAHUB_CERT_PASSWORD
-    o parámetro -PfxPath) con timestamping RFC 3161 (DigiCert / Sectigo / GlobalSign).
+    Firma digital de binarios e instaladores para el ecosistema UnifySuite.
+    Soporta certificados PFX persistentes (vía secretos UNIFYSUITE_CERT_BASE64 / UNIFYSUITE_CERT_PASSWORD,
+    con fallback a MEDIAHUB_CERT_BASE64 / MEDIAHUB_CERT_PASSWORD, o parámetro -PfxPath)
+    con timestamping RFC 3161 (DigiCert / Sectigo / GlobalSign).
 
 .PARAMETER FilePath
     Ruta del ejecutable o instalador a firmar.
@@ -11,7 +12,7 @@
 .PARAMETER PfxPassword
     (Opcional) Contraseña del PFX.
 .PARAMETER RequireCert
-    (Opcional) Si se especifica, falla si no se entrega un certificado persistente (PFX o MEDIAHUB_CERT_BASE64).
+    (Opcional) Si se especifica, falla si no se entrega un certificado persistente (PFX o UNIFYSUITE_CERT_BASE64).
 #>
 param(
     [Parameter(Mandatory=$true)]
@@ -40,42 +41,57 @@ Write-Host "Iniciando proceso de firma digital para: $resolvedFile" -ForegroundC
 $cert = $null
 $tempPfx = $null
 
+$certBase64 = if (-not [string]::IsNullOrWhiteSpace($env:UNIFYSUITE_CERT_BASE64)) {
+    $env:UNIFYSUITE_CERT_BASE64
+} elseif (-not [string]::IsNullOrWhiteSpace($env:MEDIAHUB_CERT_BASE64)) {
+    $env:MEDIAHUB_CERT_BASE64
+} else {
+    ""
+}
+
+$certPassword = if ($null -ne $env:UNIFYSUITE_CERT_PASSWORD -and $env:UNIFYSUITE_CERT_PASSWORD -ne "") {
+    $env:UNIFYSUITE_CERT_PASSWORD
+} elseif ($null -ne $env:MEDIAHUB_CERT_PASSWORD) {
+    $env:MEDIAHUB_CERT_PASSWORD
+} else {
+    ""
+}
+
 try {
     $keyFlags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::UserKeySet -bor `
                 [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::Exportable
 
-    # 1. Cargar certificado persistente desde archivo PFX o secreto MEDIAHUB_CERT_BASE64
+    # 1. Cargar certificado persistente desde archivo PFX o secreto UNIFYSUITE_CERT_BASE64 (fallback MEDIAHUB_CERT_BASE64)
     if ($PfxPath -and (Test-Path $PfxPath)) {
         $resolvedPfx = (Resolve-Path $PfxPath).Path
         Write-Host "Cargando certificado desde $resolvedPfx..." -ForegroundColor Yellow
         $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($resolvedPfx, $PfxPassword, $keyFlags)
-    } elseif (-not [string]::IsNullOrWhiteSpace($env:MEDIAHUB_CERT_BASE64)) {
+    } elseif (-not [string]::IsNullOrWhiteSpace($certBase64)) {
         try {
-            Write-Host "Cargando certificado persistente desde secreto MEDIAHUB_CERT_BASE64..." -ForegroundColor Yellow
-            $certBytes = [Convert]::FromBase64String($env:MEDIAHUB_CERT_BASE64.Trim())
-            $tempPfx = Join-Path ([System.IO.Path]::GetTempPath()) ("mediahub_cert_" + [Guid]::NewGuid().ToString("N") + ".pfx")
+            Write-Host "Cargando certificado persistente desde secreto UNIFYSUITE_CERT_BASE64..." -ForegroundColor Yellow
+            $certBytes = [Convert]::FromBase64String($certBase64.Trim())
+            $tempPfx = Join-Path ([System.IO.Path]::GetTempPath()) ("unifysuite_cert_" + [Guid]::NewGuid().ToString("N") + ".pfx")
             [System.IO.File]::WriteAllBytes($tempPfx, $certBytes)
-            $pass = if ($null -ne $env:MEDIAHUB_CERT_PASSWORD) { $env:MEDIAHUB_CERT_PASSWORD } else { "" }
-            $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($tempPfx, $pass, $keyFlags)
+            $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($tempPfx, $certPassword, $keyFlags)
         } catch {
-            Write-Warning "No se pudo cargar el certificado desde MEDIAHUB_CERT_BASE64 ($($_.Exception.Message)). Se usará fallback..."
+            Write-Warning "No se pudo cargar el certificado desde secreto ($($_.Exception.Message)). Se usará fallback..."
             $cert = $null
         }
     }
 
     if (-not $cert) {
         if ($RequireCert) {
-            Write-Error "No se encontró certificado persistente (-PfxPath ni MEDIAHUB_CERT_BASE64) y -RequireCert está activo."
+            Write-Error "No se encontró certificado persistente (-PfxPath ni UNIFYSUITE_CERT_BASE64) y -RequireCert está activo."
             exit 1
         }
 
         if ($env:GITHUB_ACTIONS -eq "true") {
-            Write-Host "::warning::MEDIAHUB_CERT_BASE64 no está configurado en este repositorio/organización. Se usará un certificado autofirmado efímero que NO conserva reputación entre versiones."
+            Write-Host "::warning::UNIFYSUITE_CERT_BASE64 no está configurado en este repositorio/organización. Se usará un certificado autofirmado efímero que NO conserva reputación entre versiones."
         }
 
         # 2. Fallback local: buscar certificado existente en el almacén del usuario o generar uno autofirmado
         $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
-            Where-Object { $_.Subject -like "*Media Hub*" -or $_.Subject -like "*Alan Dave*" } |
+            Where-Object { $_.Subject -like "*UnifySuite*" -or $_.Subject -like "*Media Hub*" -or $_.Subject -like "*Alan Dave*" } |
             Sort-Object NotAfter -Descending |
             Select-Object -First 1
 
@@ -83,7 +99,7 @@ try {
             Write-Host "Generando certificado de firma de código autofirmado (fallback)..." -ForegroundColor Yellow
             $cert = New-SelfSignedCertificate `
                 -Type CodeSigningCert `
-                -Subject "CN=Media Hub (Alan Dave), O=Media-Hub-Site, C=CL" `
+                -Subject "CN=UnifySuite (Alan Dave), O=UnifySuite, C=CL" `
                 -CertStoreLocation "Cert:\CurrentUser\My" `
                 -KeyUsage DigitalSignature `
                 -KeySpec Signature `
@@ -115,7 +131,6 @@ try {
             Write-Host "Firmando con marca de tiempo de: $ts ..."
             $sig = Set-AuthenticodeSignature -FilePath $resolvedFile -Certificate $cert -TimestampServer $ts -HashAlgorithm "SHA256"
             if ($sig -and ($sig.Status -eq "Valid" -or $sig.Status -eq "UnknownError")) {
-                # UnknownError ocurre en certificados autofirmados cuya raíz no está instalada en Trusted Root, pero la firma queda incrustada.
                 Write-Host "Archivo firmado exitosamente. Estado: $($sig.StatusMessage) ($($sig.Status))" -ForegroundColor Green
                 $signed = $true
                 break
