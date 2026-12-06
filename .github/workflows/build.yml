@@ -1,4 +1,4 @@
-name: Build and Release UnifySuite-PCleaner
+name: Build and Release PCleaner
 
 on:
   push:
@@ -84,8 +84,7 @@ jobs:
 
       - name: Compress Build to ZIP
         run: |
-          Compress-Archive -Path "dist\PCleaner\*" -DestinationPath "UnifySuite-PCleaner.zip" -Force
-          Copy-Item "UnifySuite-PCleaner.zip" -Destination "PCleaner.zip" -Force
+          Compress-Archive -Path "dist\PCleaner\*" -DestinationPath "PCleaner.zip" -Force
 
       - name: Update Inno Setup AppVersion
         shell: pwsh
@@ -108,10 +107,10 @@ jobs:
           UNIFYSUITE_CERT_BASE64: ${{ secrets.UNIFYSUITE_CERT_BASE64 || secrets.MEDIAHUB_CERT_BASE64 }}
           UNIFYSUITE_CERT_PASSWORD: ${{ secrets.UNIFYSUITE_CERT_PASSWORD || secrets.MEDIAHUB_CERT_PASSWORD }}
         run: |
-          if (Test-Path "Output\UnifySuite-PCleaner-Setup.exe") {
-            .\scripts\sign_binary.ps1 -FilePath "Output\UnifySuite-PCleaner-Setup.exe"
+          if (Test-Path "Output\PCleaner-Setup.exe") {
+            .\scripts\sign_binary.ps1 -FilePath "Output\PCleaner-Setup.exe"
           } else {
-            Write-Error "No se encontró el instalador a firmar: Output\UnifySuite-PCleaner-Setup.exe"
+            Write-Error "No se encontró el instalador a firmar: Output\PCleaner-Setup.exe"
             exit 1
           }
 
@@ -121,9 +120,8 @@ jobs:
           tag_name: ${{ steps.tag_name.outputs.TAG }}
           name: "PCleaner ${{ steps.tag_name.outputs.TAG }}"
           files: |
-            UnifySuite-PCleaner.zip
             PCleaner.zip
-            Output/UnifySuite-PCleaner-Setup.exe
+            Output/PCleaner-Setup.exe
           draft: false
           prerelease: false
         env:

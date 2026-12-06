@@ -37,8 +37,8 @@ APP_NAME = 'PCleaner'
 APP_ID = 'pcleaner'
 GITHUB_REPO = 'UnifySuite/PCleaner'
 DEFAULT_VERSION = '1.0.1'
-FALLBACK_SETUP_ASSET = 'UnifySuite-PCleaner-Setup.exe'
-FALLBACK_ZIP_ASSET = 'UnifySuite-PCleaner.zip'
+FALLBACK_SETUP_ASSET = 'PCleaner-Setup.exe'
+FALLBACK_ZIP_ASSET = 'PCleaner.zip'
 EXCLUDED_ASSETS = ()
 
 API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
